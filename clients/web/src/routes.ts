@@ -28,3 +28,24 @@ export function recoveryRoute(hash: string): RecoveryRoute | null {
   if (!match) return null
   return { kind: match[1] as RecoveryRoute['kind'], token: new URLSearchParams(match[2]).get('token') ?? '' }
 }
+
+// What another app shared to Human Epochs. The manifest's share target opens "/?share-title=…&share-text=…&share-url=…",
+// which the app moves into "#/share?…" so the hash router can show it, including after signing in.
+export type SharedContent = { title: string; text: string; url: string }
+const shareFields = { title: 'share-title', text: 'share-text', url: 'share-url' } as const
+
+export function shareHashFromSearch(search: string): `#/share?${string}` | null {
+  const params = new URLSearchParams(search)
+  const kept = new URLSearchParams()
+  for (const [field, name] of Object.entries(shareFields)) {
+    const value = params.get(name)?.trim()
+    if (value) kept.set(field, value)
+  }
+  return [...kept].length ? `#/share?${kept}` : null
+}
+
+export function shareRoute(hash: string): SharedContent | null {
+  if (hash !== '#/share' && !hash.startsWith('#/share?')) return null
+  const params = new URLSearchParams(hash.slice('#/share'.length))
+  return { title: params.get('title') ?? '', text: params.get('text') ?? '', url: params.get('url') ?? '' }
+}

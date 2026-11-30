@@ -146,10 +146,14 @@ CREATE TABLE materials (
   text text CHECK (length(text) BETWEEN 1 AND 500000),
   length integer NOT NULL CHECK (length BETWEEN 0 AND 500000),
   fingerprint text CHECK (length(fingerprint) = 64),
+  -- A material read from a web page keeps where it came from and when.
+  source_url text CHECK (length(source_url) <= 2000 AND source_url ~ '^https?://'),
+  fetched_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
   PRIMARY KEY (user_id, id),
-  CHECK ((deleted_at IS NULL) = (text IS NOT NULL) AND (text IS NULL) = (fingerprint IS NULL))
+  CHECK ((deleted_at IS NULL) = (text IS NOT NULL) AND (text IS NULL) = (fingerprint IS NULL)),
+  CHECK ((source_url IS NULL) = (fetched_at IS NULL) AND (deleted_at IS NULL OR source_url IS NULL))
 );
 
 CREATE UNIQUE INDEX materials_by_content ON materials (user_id, fingerprint) WHERE deleted_at IS NULL;

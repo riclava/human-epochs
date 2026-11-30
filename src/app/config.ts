@@ -27,6 +27,8 @@ const schema = z.object({
   VAPID_SUBJECT: z.string().regex(/^(mailto:|https:\/\/)/u, "应以 mailto: 或 https:// 开头").optional(),
   // Extra push service origins to accept, comma separated, for self-hosted services and tests.
   PUSH_ALLOWED_ORIGINS: z.string().default(""),
+  // Origins whose pages may be read without the public-address check, comma separated. Only for tests with a local page.
+  WEB_PAGE_ALLOWED_ORIGINS: z.string().default(""),
   // How many proxies in front of the server to trust for the client address: "false", "true" or a hop count.
   TRUST_PROXY: z.union([z.enum(["true", "false"]).transform(value => value === "true"), z.coerce.number().int().min(1).max(10)])
     .default(false),

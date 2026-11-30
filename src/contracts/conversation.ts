@@ -58,6 +58,8 @@ export interface MaterialSourceView {
   truncated: boolean
   // The user deleted this material; its name, opening and text are gone.
   deleted: boolean
+  // The web page a material was read from.
+  sourceUrl?: string
 }
 
 export interface ConversationMaterialContext {

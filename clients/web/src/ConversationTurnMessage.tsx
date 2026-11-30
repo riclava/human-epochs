@@ -8,6 +8,7 @@ import { Diagram } from './Diagram'
 import { EventLog } from './EventLog'
 import { GoalProgressCard, GoalProposalCard } from './GoalProposalCard'
 import { previewReplyText } from './reply-preview'
+import { SourceSite } from './WebPageField'
 
 const markdownComponents: Components = {
   h1: ({ children }) => <h2>{children}</h2>,
@@ -35,7 +36,7 @@ function SourceQuotes({ sources }: { sources: MaterialSourceView[] }) {
   return <>{sources.map(source => source.deleted
     ? <p className="source-quote source-deleted" key={source.id}>这份材料已删除。</p>
     : <figure className="source-quote" key={source.id}>
-    <figcaption>{source.label}{source.truncated && <span>（共 {source.length.toLocaleString('zh-CN')} 字，这里只显示开头）</span>}</figcaption>
+    <figcaption>{source.label}{source.sourceUrl && <> · <SourceSite url={source.sourceUrl} /></>}{source.truncated && <span>（共 {source.length.toLocaleString('zh-CN')} 字，这里只显示开头）</span>}</figcaption>
     <blockquote>{source.preview}{source.truncated && '…'}</blockquote>
   </figure>)}</>
 }

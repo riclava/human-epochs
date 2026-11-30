@@ -7,6 +7,7 @@ import type { MaterialItem, MaterialLibrary } from '../../../src/contracts/mater
 import { request } from './api'
 import type { Attachment } from './material-draft'
 import { defaultLabel } from './MaterialComposer'
+import { SourceSite, WebPageField } from './WebPageField'
 
 const count = (value: number) => value.toLocaleString('zh-CN')
 const accepted = '.txt,.md,.markdown,.pdf,.docx,text/plain,text/markdown,application/pdf,'
@@ -22,8 +23,11 @@ const readErrors: Record<DocumentReadError['reason'], string> = {
 
 type Pdf = { name: string; pages: string[]; from: number; to: number }
 
-// Pasted text or a chosen file becomes one source. Files are read in the browser; only the text is attached.
-export function AttachMaterialDialog({ budget, inDiscussion, disabled, onAttach }: {
+// Pasted text, a chosen file or a web page becomes one source. Files are read in the browser and only their text is
+// attached; a web page is read by the server into the library and attached from there.
+export function AttachMaterialDialog({ userId, budget, inDiscussion, disabled, onAttach, onUnauthorized }: {
+  userId: string
+  onUnauthorized: () => void
   budget: { text: number; sources: number }
   // Source IDs the continued discussion already reads.
   inDiscussion: string[]
@@ -124,6 +128,18 @@ export function AttachMaterialDialog({ budget, inDiscussion, disabled, onAttach 
     onAttach({ materialId: item.id, label: item.label, length: item.length })
   }
 
+  // The page is already saved in the library, so one that does not fit this discussion can still be chosen elsewhere.
+  function readPage(item: MaterialItem) {
+    // Closed while the page was being read: the page stays in the library but is not attached.
+    if (!dialog.current?.open) return
+    setLibrary(current => current && [item, ...current.filter(material => material.id !== item.id)])
+    if (item.length > room) {
+      setNotice(`「${item.label}」有 ${count(item.length)} 字，超过这段讨论还能放的 ${count(room)} 字。它已保存到「我的材料」，可以结束讨论后在新对话里选用。`)
+      return
+    }
+    choose(item)
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const body = text.trim()
@@ -154,6 +170,7 @@ export function AttachMaterialDialog({ budget, inDiscussion, disabled, onAttach 
         <p className="material-dialog-help">Agent 会根据这段原文回答，并标出引用的句子。</p>
         <label htmlFor={id + '-file'}>从文件读取（.txt、.md、.pdf、.docx）</label>
         <input id={id + '-file'} type="file" accept={accepted} disabled={full || !!progress} onChange={event => void readFile(event)} />
+        <WebPageField userId={userId} disabled={full || !!progress} onRead={readPage} onStatus={setNotice} onUnauthorized={onUnauthorized} />
         <p className="material-count" role="status">{progress ?? notice}</p>
         {progress && <button type="button" onClick={() => reading.current?.abort()}>取消读取</button>}
         {pdf && <fieldset className="material-pages">
@@ -170,7 +187,7 @@ export function AttachMaterialDialog({ budget, inDiscussion, disabled, onAttach 
             : <ul>{library.map(item => {
               const reading = inDiscussion.includes('material:' + item.id)
               return <li key={item.id}>
-                <span>{item.label}<small>（{count(item.length)} 字）</small></span>
+                <span>{item.label}<small>（{count(item.length)} 字{item.sourceUrl && <> · 来自 <SourceSite url={item.sourceUrl} /></>}）</small></span>
                 <button type="button" disabled={full || reading || item.length > room || !!progress}
                   aria-label={reading ? `${item.label} 已在这段讨论中` : `选用 ${item.label}`} onClick={() => choose(item)}>
                   {reading ? '已在讨论中' : item.length > room ? '超出剩余字数' : '选用'}</button>

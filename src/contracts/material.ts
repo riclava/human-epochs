@@ -6,6 +6,9 @@ export interface MaterialItem {
   label: string
   length: number
   createdAt: string
+  // A material read from a web page: the page's address after redirects, and when it was read.
+  sourceUrl: string | null
+  fetchedAt: string | null
   // How many conversations have read it.
   conversations: number
 }
@@ -16,3 +19,10 @@ export interface MaterialLibrary {
 
 export const materialCommandSchema = z.strictObject({ operation: z.literal('delete'), materialId: z.uuid().toLowerCase() })
 export type MaterialCommand = z.infer<typeof materialCommandSchema>
+
+export const webPageCommandSchema = z.strictObject({ url: z.string().trim().min(1).max(2000) })
+
+// Why a web page could not become a material. The client explains each one and suggests pasting the text instead.
+export type WebPageFailureReason =
+  | 'invalid_url' | 'blocked' | 'unreachable' | 'timeout' | 'forbidden' | 'not_found' | 'unsupported' | 'too_large'
+  | 'no_text' | 'too_long' | 'rate_limited'

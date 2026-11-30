@@ -1,9 +1,14 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { shareHashFromSearch } from './routes'
 import './design-tokens.css'
 import './styles.css'
 import './settings.css'
+
+// Content shared from another app arrives in the query string; it is moved into the hash before anything renders.
+const shared = shareHashFromSearch(window.location.search)
+if (shared) window.history.replaceState(null, '', window.location.pathname + shared)
 
 const root = document.getElementById('root')
 if (!root) throw new Error('缺少应用容器')

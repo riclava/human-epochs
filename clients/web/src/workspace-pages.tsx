@@ -9,7 +9,8 @@ import { TodayView } from './TodayView'
 import { LearningRecordView } from './LearningRecordView'
 import { MaterialLibraryView } from './MaterialLibraryView'
 import { ConversationSearchView } from './ConversationSearchView'
-import { conversationRoute, searchRoute } from './routes'
+import { SharePage } from './SharePage'
+import { conversationRoute, searchRoute, shareRoute } from './routes'
 
 export { conversationHref, conversationRoute } from './routes'
 export { useHash } from './use-hash'
@@ -111,6 +112,14 @@ const pages: readonly WorkspacePage[] = [today, conversation, search, goals, lea
   icon: <span className="settings-nav-icon" aria-hidden="true">⚙︎</span>,
   View: AgentSettings,
   canOpen: user => user.canManageAgentSettings,
+}, {
+  href: '#/share',
+  title: '带入对话',
+  paneClassName: 'settings-pane',
+  icon: null,
+  View: SharePage,
+  inNavigation: false,
+  matches: hash => shareRoute(hash) !== null,
 }, {
   href: '#/account',
   title: '账号设置',

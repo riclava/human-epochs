@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MaterialItem, MaterialLibrary } from '../../../src/contracts/material'
 import { HttpError, request } from './api'
 import type { WorkspacePageProps } from './workspace-pages'
+import { SourceSite } from './WebPageField'
 
 const count = (value: number) => value.toLocaleString('zh-CN')
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
@@ -61,7 +62,7 @@ export function MaterialLibraryView({ userId, onUnauthorized, heading }: Workspa
   return <div className="settings-content material-library-page">
     <header className="settings-heading">
       <h1 id={heading.id} ref={headingRef} tabIndex={-1}>{heading.text}</h1>
-      <p>你附加过的原文都保存在这里，可以在任何对话里通过「附加原文」直接选用。</p>
+      <p>你附加过的原文和读取过的网页都保存在这里，可以在任何对话里通过「附加原文」直接选用。</p>
     </header>
     <p role="status" className="sr-only">{status}</p>
     {loadError && <div className="notice notice-error">
@@ -73,7 +74,9 @@ export function MaterialLibraryView({ userId, onUnauthorized, heading }: Workspa
       {library.map(item => <li key={item.id}>
         <div>
           <h2>{item.label}</h2>
-          <p>{count(item.length)} 字 · {day(item.createdAt)} 保存 · {item.conversations ? `用于 ${item.conversations} 个对话` : '还没有在对话里使用'}</p>
+          <p>{count(item.length)} 字 · {item.sourceUrl && item.fetchedAt
+            ? <>{day(item.fetchedAt)} 读取自 <SourceSite url={item.sourceUrl} /></> : <>{day(item.createdAt)} 保存</>} · {item.conversations
+            ? `用于 ${item.conversations} 个对话` : '还没有在对话里使用'}</p>
         </div>
         <button type="button" onClick={() => { setFailure(''); setDeleting(item) }} aria-label={`删除 ${item.label}`}>删除</button>
       </li>)}

@@ -18,11 +18,15 @@ type Draft = z.infer<typeof DraftSchema>
 
 const draftKey = (userId: string, conversationId: string) => 'human-epochs:conversation-draft:' + userId + ':' + conversationId
 
-// Opens a new conversation that will start under a goal, as "接着学" on the Today page does.
-export function startConversationUnderGoal(userId: string, conversationId: string, goalId: string) {
+// Prepares a new conversation before it opens: under a goal, as "接着学" on the Today page does, or with a source to
+// discuss, as content shared from another app is. Says whether the draft was saved.
+export function startConversationDraft(userId: string, conversationId: string, draft: Pick<Draft, 'goalId' | 'attachment'>) {
   try {
-    sessionStorage.setItem(draftKey(userId, conversationId), JSON.stringify({ messageText: '', goalId }))
-  } catch { /* Without storage the conversation simply starts outside the goal. */ }
+    sessionStorage.setItem(draftKey(userId, conversationId), JSON.stringify({ messageText: '', ...draft }))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function useConversationDraft(userId: string, conversationId: string) {

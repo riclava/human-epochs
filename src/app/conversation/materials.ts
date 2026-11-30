@@ -9,7 +9,8 @@ import { publishedDiscussions } from "../../courses/catalog.js";
 // A turn's saved material. Course sources are short and published with the course, so they keep their text.
 // A material the user attached lives once in `materials`; turns keep its ID, name, length and opening. A deleted
 // material keeps only its ID.
-export type StoredSource = ConversationSource | { id: string; label: string; length: number; preview: string; deleted?: true };
+export type StoredSource = ConversationSource
+  | { id: string; label: string; length: number; preview: string; sourceUrl?: string; deleted?: true };
 export interface StoredMaterialContext {
   discussionVersion: string | null;
   discussionId: string;
@@ -20,7 +21,7 @@ export const materialSourceId = (materialId: string) => "material:" + materialId
 const materialIdOf = (sourceId: string) => sourceId.startsWith("material:") ? sourceId.slice("material:".length) : null;
 const sourceLength = (source: StoredSource) => "text" in source ? source.text.length : source.length;
 const opening = (text: string) => text.slice(0, materialPreviewLimit);
-const fingerprintOf = (text: string) => createHash("sha256").update(text).digest("hex");
+export const fingerprintOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export function materialView(context: StoredMaterialContext): ConversationMaterialContext {
   return {
@@ -31,7 +32,8 @@ export function materialView(context: StoredMaterialContext): ConversationMateri
       }
       const length = sourceLength(source);
       const preview = "text" in source ? opening(source.text) : source.preview;
-      return { id: source.id, label: source.label, length, preview, truncated: preview.length < length, deleted: false };
+      return { id: source.id, label: source.label, length, preview, truncated: preview.length < length, deleted: false,
+        ...("sourceUrl" in source && source.sourceUrl ? { sourceUrl: source.sourceUrl } : {}) };
     }),
   };
 }
@@ -82,14 +84,14 @@ export async function resolveMaterialContext(
   }
   const chosen = [...new Set(selection.materialIds ?? [])];
   if (chosen.length) {
-    const { rows } = await db.query<{ id: string; label: string; length: number; opening: string }>(`
-      SELECT id, label, length, left(text, $3) AS opening FROM materials
+    const { rows } = await db.query<{ id: string; label: string; length: number; opening: string; sourceUrl: string | null }>(`
+      SELECT id, label, length, left(text, $3) AS opening, source_url AS "sourceUrl" FROM materials
       WHERE user_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
     `, [userId, chosen, materialPreviewLimit]);
     if (rows.length !== chosen.length) return null;
     for (const id of chosen) {
       const row = rows.find(item => item.id === id)!;
-      add({ id: materialSourceId(row.id), label: row.label, length: row.length, preview: row.opening });
+      add({ id: materialSourceId(row.id), label: row.label, length: row.length, preview: row.opening, ...(row.sourceUrl ? { sourceUrl: row.sourceUrl } : {}) });
     }
   }
   const existing = selection.excerpt && await findMaterial(db, userId, selection.excerpt.text);

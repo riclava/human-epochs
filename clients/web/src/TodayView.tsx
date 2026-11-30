@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { TodayGoal, TodayPending, TodayView as Today } from '../../../src/contracts/today'
 import { HttpError, request } from './api'
-import { startConversationUnderGoal } from './conversation-draft'
+import { startConversationDraft } from './conversation-draft'
 import { conversationHref, conversationTurnHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
 
@@ -13,7 +13,7 @@ function GoalRow({ goal, userId }: { goal: TodayGoal; userId: string }) {
   // A goal without conversations starts a new one that belongs to it from the first message.
   function startNew() {
     const conversationId = crypto.randomUUID()
-    startConversationUnderGoal(userId, conversationId, goal.id)
+    startConversationDraft(userId, conversationId, { goalId: goal.id })
     window.location.hash = conversationHref(conversationId)
   }
   return <li className="today-goal">

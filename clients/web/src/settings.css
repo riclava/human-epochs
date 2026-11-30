@@ -155,6 +155,11 @@
 .learning-attempts [data-result="forgotten"] strong { color: var(--color-error); }
 .learning-topic > button { margin-top: var(--space-2); }
 .learning-reminders-off, .learning-empty { margin-bottom: var(--space-4); }
+.share-items { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3) var(--space-4); max-width: var(--reading-width); margin: 0 0 var(--space-4); }
+.share-items dt { color: var(--color-muted); font-size: var(--text-small); }
+.share-items dd { display: grid; gap: var(--space-1); min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.share-items dd p { margin: 0; white-space: pre-wrap; }
+.share-items small { color: var(--color-muted); font-size: var(--text-caption); }
 .learning-empty { color: var(--color-muted); }
 
 .material-items { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }

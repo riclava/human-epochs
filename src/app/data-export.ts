@@ -66,7 +66,8 @@ export function exportUserData(pool: Pool, userId: string, now = () => new Date(
     `, [userId]);
     if (!account) return null;
     const { rows: materials } = await db.query(`
-      SELECT id, label, length, created_at AS "createdAt", text FROM materials WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at, id
+      SELECT id, label, length, created_at AS "createdAt", source_url AS "sourceUrl", fetched_at AS "fetchedAt", text
+      FROM materials WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at, id
     `, [userId]);
     const { rows: memories } = await db.query(`
       SELECT id, kind, body, topic, authorized_for_tutoring AS "authorizedForTutoring", expires_at AS "expiresAt",

@@ -14,6 +14,7 @@ try {
   process.exit(1);
 }
 const production = config.NODE_ENV === "production";
+const origins = (list: string) => list.split(",").map(origin => origin.trim()).filter(Boolean);
 const provider = createModelProvider(process.env);
 const cipher = createModelCredentialCipher(config.MODEL_CREDENTIAL_ENCRYPTION_KEY);
 const pool = createPool();
@@ -26,7 +27,8 @@ const app = createApp(pool, null, config.AGENT_SETTINGS_ADMIN_EMAILS, { provider
   registration: { open: config.REGISTRATION_ENABLED },
   trustProxy: config.TRUST_PROXY,
   mail: sendMail && { send: sendMail, baseUrl: config.publicBaseUrl },
-  push: config.vapid && { vapid: config.vapid, allowedOrigins: config.PUSH_ALLOWED_ORIGINS.split(",").map(origin => origin.trim()).filter(Boolean) },
+  push: config.vapid && { vapid: config.vapid, allowedOrigins: origins(config.PUSH_ALLOWED_ORIGINS) },
+  webPages: { allowedOrigins: origins(config.WEB_PAGE_ALLOWED_ORIGINS) },
   production,
 });
 app.addHook("onClose", async () => { await pool.end(); });

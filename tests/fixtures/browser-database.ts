@@ -9,6 +9,7 @@ import { testModelBaseUrl } from './conversation-stream.js'
 import { testMailUrl } from './mail.js'
 import { generateVapidKeys } from '../../src/app/web-push.js'
 import { testPushOrigin } from './push.js'
+import { testWebPageOrigin } from './web-page.js'
 
 export default async function prepareDatabase() {
   if (!process.env.DATABASE_URL) process.loadEnvFile('.env')
@@ -45,6 +46,8 @@ export default async function prepareDatabase() {
         // Mail goes to a fake provider that recovery tests run on this port.
         // Review reminders go to a fake push service that the reminder test runs on this origin.
         ...vapid, VAPID_SUBJECT: 'mailto:test@example.test', PUSH_ALLOWED_ORIGINS: testPushOrigin,
+        // Web pages come from a local site that the material test runs on this origin.
+        WEB_PAGE_ALLOWED_ORIGINS: testWebPageOrigin,
         MAIL_PROVIDER: 'resend', MAIL_API_URL: testMailUrl, MAIL_API_KEY: 'fixture-key', MAIL_FROM: 'test@example.test', PUBLIC_BASE_URL: 'http://127.0.0.1:5317',
         MODEL_ALLOWED_PRIVATE_BASE_URLS: testModelBaseUrl,
         MODEL_CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 2).toString('base64') },
