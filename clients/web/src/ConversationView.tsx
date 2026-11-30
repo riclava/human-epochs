@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { conversationTextLimit } from '../../../src/contracts/conversation'
-import type { ConversationProgress, ConversationSnapshot, ConversationTurn, ReviewInvitationCommand } from '../../../src/contracts/conversation'
+import type { ConversationProgress, ConversationSnapshot, ConversationTurn, ReviewInvitationAnswer } from '../../../src/contracts/conversation'
 import { ConversationTurnMessage } from './ConversationTurnMessage'
 import { PersonalMemorySection } from './PersonalMemorySection'
 import { ReviewInvitationCard } from './ReviewInvitationCard'
@@ -9,8 +9,8 @@ import { useConversationSession, type UnsentMessage } from './useConversationSes
 import { activeDiscussion, materialBudget, materialSelectionFor } from './material-draft'
 import { AttachMaterialDialog } from './AttachMaterialDialog'
 import { MaterialStatus } from './MaterialComposer'
-import { GoalProposalsContext } from './GoalProposalCard'
-import { useLearningGoals } from './learning-goals-client'
+import { ProposalsContext } from './ProposalCards'
+import { useConversationProposals } from './useConversationProposals'
 import { useTurnTarget } from './useTurnTarget'
 import { ConversationGoalPicker } from './ConversationGoalPicker'
 import type { WorkspacePageProps } from './workspace-pages'
@@ -57,20 +57,11 @@ export function ConversationView(props: WorkspacePageProps) {
 function ConversationPane({ userId, onUnauthorized, heading, conversationId, onConversationsChanged, conversationTitle }:
   WorkspacePageProps & { conversationId: string }) {
   const conversation = useConversationSession(userId, conversationId, onUnauthorized)
-  const learningGoals = useLearningGoals(userId, onUnauthorized)
-  const refreshConversation = conversation.refresh
-  // Accepting a proposal may put this conversation under the new goal, so the heading reads the goal again.
-  const goalProposals = useMemo(() => ({
-    goals: learningGoals.goals,
-    run: async (command: Parameters<typeof learningGoals.run>[0]) => {
-      const problem = await learningGoals.run(command)
-      if (!problem && command.operation === 'create' && command.proposal) refreshConversation()
-      return problem
-    },
-  }), [learningGoals.goals, learningGoals.run, refreshConversation])
   const { snapshot, draft, latest, items, busy, canSend, activeId, controls, hasHistory, loadError, sendError, stopError } = conversation
   // The sidebar shows titles and recency, which change when this conversation gains a turn.
   const turnCount = snapshot?.turns.length ?? 0
+  const { proposals, learningGoals } = useConversationProposals({ userId, conversationId, snapshot, turnCount, onUnauthorized,
+    acceptSnapshot: conversation.acceptSnapshot, refresh: conversation.refresh })
   useEffect(() => { if (turnCount) onConversationsChanged() }, [turnCount, onConversationsChanged])
   const [reviewStatus, setReviewStatus] = useState('')
   const [dismissedReviewInvitation, setDismissedReviewInvitation] = useState<string>()
@@ -124,7 +115,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
     send(message)
   }
 
-  function finishReview(data: ConversationSnapshot, action: ReviewInvitationCommand['action'], restoreFocus: boolean) {
+  function finishReview(data: ConversationSnapshot, action: ReviewInvitationAnswer, restoreFocus: boolean) {
     if (action === 'accept') followLatest.current = true
     conversation.acceptSnapshot(data)
     setReviewStatus(action === 'later' ? '一天后再提醒你。' : action === 'stop' ? '已停止主动复习提醒。' : '')
@@ -147,7 +138,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   </>
 
   return (
-    <GoalProposalsContext.Provider value={goalProposals}>
+    <ProposalsContext.Provider value={proposals}>
       <header className="conversation-header">
         <h1 id={heading.id}>{snapshot ? conversationTitle ?? snapshot.title ?? '新对话' : heading.text}</h1>
         {snapshot && <span className="conversation-mode">{snapshot.mode === 'guided' ? '本地引导' : '在线模型'}</span>}
@@ -235,6 +226,6 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
           {(sendError || invalid) && <p id="conversation-send-error" role="alert" className="form-error">{invalid ? '写下一条消息再发送。' : sendError}</p>}
         </div>
       </div>
-    </GoalProposalsContext.Provider>
+    </ProposalsContext.Provider>
   )
 }

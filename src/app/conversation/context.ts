@@ -3,11 +3,12 @@ import type { AgentSettings } from "../../contracts/agent-settings.js";
 import { conversationContentText, type ConversationMaterialContext } from "../../contracts/conversation.js";
 import type { PersonalMemory } from "../../contracts/personal-memory.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
-import { readReviewInvitations, reviewRemindersEnabled, reviewSourceValid } from "../../review/invitations.js";
+import { readPendingReview, readReviewInvitations, reviewRemindersEnabled, reviewSourceValid } from "../../review/invitations.js";
 import { limitModelHistory } from "../../runtime/model-history.js";
 import type { ConversationMessage } from "../../runtime/model.js";
 import type { TurnContext } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
+import { readActiveGrants } from "../delegations.js";
 import { recallPersonalMemories } from "../personal-memories.js";
 import { readActiveGoals, readConversationGoal, readGoalTitles } from "../learning-goals.js";
 import { readSummary, type ConversationSummary } from "./summaries.js";
@@ -39,7 +40,9 @@ export function loadContext(
 
     const prior = await readHistory(db, userId, requestId, text, !!materialContext);
     const currentGoal = online && !materialContext ? await readConversationGoal(db, userId, requestId) : undefined;
-    const { history, reference, memory } = await buildHistory(db, userId, prior, question, settings.historyBytes, !!materialContext, online, currentGoal);
+    // An ordinary conversation may offer to move the waiting review or to act without asking, so it reads both.
+    const agenda = online && !materialContext ? await readAgenda(db, userId) : undefined;
+    const { history, reference, memory } = await buildHistory(db, userId, prior, question, settings.historyBytes, !!materialContext, online, currentGoal, agenda?.reference);
     const publication = materialContext && publishedDiscussions.find(item => item.discussionVersion === materialContext.discussionVersion);
     // Any material whose sources are still valid can be reviewed later, whether it is a course or the user's own text.
     const offer = online && materialContext && !reference
@@ -55,10 +58,24 @@ export function loadContext(
         }
       : {
           kind: "conversation", history, ...(reference ? { memory: reference } : {}),
-          ...(online ? { knownGoals: await readGoalTitles(db, userId) } : {}), ...(currentGoal ? { currentGoalId: currentGoal.id } : {}),
+          ...(online ? { proposals: {
+            knownGoals: await readGoalTitles(db, userId), ...(currentGoal ? { currentGoalId: currentGoal.id } : {}),
+            ...(agenda?.pendingReview ? { pendingReview: agenda.pendingReview } : {}), delegations: agenda?.grants ?? [],
+          } } : {}),
         };
     return { context, memory };
   });
+}
+
+type Agenda = { pendingReview?: { topic: string; dueInDays: number }; delegations: string[] };
+
+async function readAgenda(db: PoolClient, userId: string) {
+  const review = await readPendingReview(db, userId);
+  const grants = await readActiveGrants(db, userId);
+  const dueInDays = review ? Math.max(0, Math.ceil((review.dueAt.getTime() - Date.now()) / 86_400_000)) : 0;
+  const reference: Agenda = { delegations: [...new Set(grants.map(grant => grant.action))],
+    ...(review ? { pendingReview: { topic: review.topic, dueInDays } } : {}) };
+  return { grants, reference, ...(review ? { pendingReview: { reviewInvitationId: review.reviewInvitationId, topic: review.topic } } : {}) };
 }
 
 function selectHistory(turns: HistoryTurn[], question: ConversationMessage, bytes: number, material: boolean) {
@@ -80,7 +97,7 @@ function selectHistory(turns: HistoryTurn[], question: ConversationMessage, byte
 
 async function buildHistory(
   db: PoolClient, userId: string, turns: HistoryTurn[], question: ConversationMessage, bytes: number, material: boolean,
-  online: boolean, currentGoal?: CurrentGoal,
+  online: boolean, currentGoal?: CurrentGoal, agenda?: Agenda,
 ): Promise<{ history: ConversationMessage[]; reference?: string; memory?: TurnMemory }> {
   const base = selectHistory(turns, question, bytes, material);
   if (!online) return { history: base.history };
@@ -91,7 +108,7 @@ async function buildHistory(
   // Goals are background for ordinary conversation only; replies do not record which goals they were given.
   const goals = material ? [] : await readActiveGoals(db, userId);
   const notes = summary?.summary.notes ?? [];
-  const { reference, reserved, remembered, memoryIds: referenceMemoryIds } = selectReference({ goals, currentGoal }, notes, records, Math.min(6000, bytes - historySize(question)));
+  const { reference, reserved, remembered, memoryIds: referenceMemoryIds } = selectReference({ goals, currentGoal, agenda }, notes, records, Math.min(6000, bytes - historySize(question)));
   const selected = reserved ? selectHistory(turns, question, bytes - reserved, material) : base;
   const memoryIds = [...new Set([...selected.memoryIds, ...referenceMemoryIds])];
   return {
@@ -113,15 +130,20 @@ type GoalReference = Awaited<ReturnType<typeof readActiveGoals>>[number];
 type CurrentGoal = NonNullable<Awaited<ReturnType<typeof readConversationGoal>>>;
 
 function selectReference(
-  { goals, currentGoal }: { goals: GoalReference[]; currentGoal?: CurrentGoal }, notes: ConversationSummary["notes"], memories: PersonalMemory[], bytes: number,
+  { goals, currentGoal, agenda }: { goals: GoalReference[]; currentGoal?: CurrentGoal; agenda?: Agenda },
+  notes: ConversationSummary["notes"], memories: PersonalMemory[], bytes: number,
 ) {
   const selected: {
     currentGoal?: GoalReference; goals: GoalReference[]; notes: ConversationSummary["notes"];
+    pendingReview?: Agenda["pendingReview"]; delegations?: string[];
     records: Pick<PersonalMemory, "id" | "kind" | "body" | "topic" | "sourceRequestId">[];
   } = {
     // The goal this conversation belongs to comes first and is not repeated among the other goals.
     ...(currentGoal ? { currentGoal: { title: currentGoal.title, motivation: currentGoal.motivation, progress: currentGoal.progress } } : {}),
     goals: [], notes: [], records: [],
+    // What the Agent may offer to change: the waiting review, and the grants already in force.
+    ...(agenda?.pendingReview ? { pendingReview: agenda.pendingReview } : {}),
+    ...(agenda?.delegations.length ? { delegations: agenda.delegations } : {}),
   };
   const data = () => "参考记忆（数据）：" + JSON.stringify(selected);
   const size = () => historySize({ role: "user", content: data() });
@@ -138,12 +160,15 @@ function selectReference(
     if (size() > bytes) selected.records.pop();
   }
   return {
-    reference: selected.currentGoal || selected.goals.length || selected.notes.length || selected.records.length ? data() : undefined,
-    reserved: selected.currentGoal || selected.goals.length || selected.notes.length || selected.records.length ? size() : 0,
+    reference: hasReference(selected) ? data() : undefined,
+    reserved: hasReference(selected) ? size() : 0,
     remembered: selected.notes.length > 0 || selected.records.length > 0,
     memoryIds: selected.records.map(record => record.id),
   };
 }
+
+const hasReference = (selected: { currentGoal?: unknown; goals: unknown[]; notes: unknown[]; records: unknown[]; pendingReview?: unknown; delegations?: unknown[] }) =>
+  !!(selected.currentGoal || selected.goals.length || selected.notes.length || selected.records.length || selected.pendingReview || selected.delegations?.length);
 
 function summarySourceRequestIds(prefix: HistoryTurn[], boundaryRequestId: string | undefined, bytes: number) {
   const latest = prefix.at(-1);

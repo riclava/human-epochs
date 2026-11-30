@@ -14,6 +14,8 @@ import { createPersonalMemoryService } from "./personal-memories.js";
 import { createLearningService } from "./learning-record.js";
 import { createMaterialLibrary, type WebPageSettings } from "./material-library.js";
 import { createLearningGoalService } from "./learning-goals.js";
+import { createDelegationService } from "./delegations.js";
+import { processNextDelegatedReminder } from "./delegated-actions.js";
 import { createAccountRecovery } from "./account-recovery.js";
 import type { MailSettings } from "./mail.js";
 import { createPushReminders, processNextPushReminder, type PushSettings } from "./push-reminders.js";
@@ -30,6 +32,7 @@ export function createApp(
   } & Pick<HttpOptions, "trustProxy" | "production"> = {},
 ) {
   const settings = createAgentSettingsService(pool, model, modelOptions);
+  const now = reviewNow ?? (() => new Date());
   const app = createHttpApp({
     auth: createAuthService(pool, settingsAdminEmails, mail !== null),
     conversation: createConversationService(pool, settings, reviewNow),
@@ -38,17 +41,20 @@ export function createApp(
     learning: createLearningService(pool),
     materials: createMaterialLibrary(pool, webPages),
     goals: createLearningGoalService(pool),
+    // Mail reminders under a grant use the same mail service as account mail.
+    delegations: createDelegationService(pool, { emailAvailable: mail !== null, now }),
     settings,
     pool,
     registration,
-    now: reviewNow ?? (() => new Date()),
+    now,
     push: createPushReminders(pool, push),
     recovery: createAccountRecovery(pool, mail, error => app.log.error({ err: error }, "mail failed")),
   }, { logger, trustProxy, production });
   if (backgroundJobs) attachBackgroundWorker(app, [
     { name: "conversation summary", run: signal => processNextSummary(pool, settings.execution, signal) },
-    { name: "memory extraction", run: signal => processNextMemoryExtraction(pool, settings.execution, signal) },
-    ...(push ? [{ name: "review reminder", run: (signal: AbortSignal) => processNextPushReminder(pool, push, reviewNow ?? (() => new Date()), signal) }] : []),
+    { name: "memory extraction", run: signal => processNextMemoryExtraction(pool, settings.execution, signal, undefined, now) },
+    ...(push ? [{ name: "review reminder", run: (signal: AbortSignal) => processNextPushReminder(pool, push, now, signal) }] : []),
+    ...(mail ? [{ name: "delegated reminder mail", run: (signal: AbortSignal) => processNextDelegatedReminder(pool, mail, now, signal) }] : []),
   ]);
   return app;
 }

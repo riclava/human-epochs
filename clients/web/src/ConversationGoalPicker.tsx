@@ -1,6 +1,6 @@
 import { useContext, useId, useState } from 'react'
 import { HttpError, request } from './api'
-import { GoalProposalsContext } from './GoalProposalCard'
+import { ProposalsContext } from './ProposalCards'
 
 const statusSuffix = { active: '', paused: '（已暂停）', done: '（已完成）' }
 
@@ -8,7 +8,7 @@ const statusSuffix = { active: '', paused: '（已暂停）', done: '（已完�
 export function ConversationGoalPicker({ userId, conversationId, goalId, onChanged, onUnauthorized }: {
   userId: string; conversationId: string; goalId: string | null; onChanged: () => void; onUnauthorized: () => void
 }) {
-  const proposals = useContext(GoalProposalsContext)
+  const proposals = useContext(ProposalsContext)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const id = useId()

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ConversationSnapshot, ReviewInvitationCommand, ReviewInvitation } from '../../../src/contracts/conversation'
+import type { ConversationSnapshot, ReviewInvitationAnswer, ReviewInvitationCommand, ReviewInvitation } from '../../../src/contracts/conversation'
 import { HttpError, request } from './api'
 
 const actionLabels = { accept: '试一题', later: '稍后再答', stop: '停止复习提醒' }
@@ -9,11 +9,11 @@ export function ReviewInvitationCard({ invitation, userId, conversationId, disab
   userId: string
   conversationId: string
   disabled: boolean
-  onResult: (snapshot: ConversationSnapshot, action: ReviewInvitationCommand['action'], restoreFocus: boolean) => void
+  onResult: (snapshot: ConversationSnapshot, action: ReviewInvitationAnswer, restoreFocus: boolean) => void
   onStale: (restoreFocus: boolean) => void
   onUnauthorized: () => void
 }) {
-  const [pending, setPending] = useState<ReviewInvitationCommand['action'] | null>(null)
+  const [pending, setPending] = useState<ReviewInvitationAnswer | null>(null)
   const [error, setError] = useState(false)
   const saved = useRef<ReviewInvitationCommand | null>(null)
   const active = useRef<AbortController | null>(null)
@@ -21,7 +21,7 @@ export function ReviewInvitationCard({ invitation, userId, conversationId, disab
 
   useEffect(() => () => active.current?.abort(), [])
 
-  async function apply(action: ReviewInvitationCommand['action']) {
+  async function apply(action: ReviewInvitationAnswer) {
     if (active.current || disabled) return
     const command = saved.current?.action === action ? saved.current :
       { action, conversationId, commandId: crypto.randomUUID(), reviewInvitationId: invitation.reviewInvitationId }
@@ -52,7 +52,7 @@ export function ReviewInvitationCard({ invitation, userId, conversationId, disab
   return <section className="review-invite" aria-label="复习邀请" ref={region} aria-busy={pending !== null}>
     <p>要不要用一道题复习「{invitation.topic}」？ <span>来自{invitation.sourceLabel}{invitation.conversationTitle && <>，对话「{invitation.conversationTitle}」</>}</span></p>
     <div className="review-actions">
-      {(Object.entries(actionLabels) as [ReviewInvitationCommand['action'], string][]).map(([action, label]) => (
+      {(Object.entries(actionLabels) as [ReviewInvitationAnswer, string][]).map(([action, label]) => (
         <button type="button" key={action} className={action === 'accept' ? 'primary' : undefined}
           aria-disabled={disabled || pending !== null || undefined} onClick={() => void apply(action)}>
           {pending === action ? '处理中…' : label}

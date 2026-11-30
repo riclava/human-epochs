@@ -15,6 +15,8 @@ import type { createLearningService } from "../app/learning-record.js";
 import type { createMaterialLibrary } from "../app/material-library.js";
 import type { createLearningGoalService } from "../app/learning-goals.js";
 import { registerLearningGoals } from "./learning-goals.js";
+import { registerDelegations } from "./delegations.js";
+import type { createDelegationService } from "../app/delegations.js";
 import { registerConversationSearch } from "./conversation-search.js";
 import { registerToday } from "./today.js";
 import { registerPush } from "./push.js";
@@ -51,6 +53,7 @@ interface HttpServices {
   learning: ReturnType<typeof createLearningService>;
   materials: ReturnType<typeof createMaterialLibrary>;
   goals: ReturnType<typeof createLearningGoalService>;
+  delegations: ReturnType<typeof createDelegationService>;
   // The database, for routes that read it directly: health, accounts, export and search.
   pool: Pool;
   registration: RegistrationPolicy;
@@ -75,7 +78,7 @@ const signInFailures = () => ({
 });
 
 export function createHttpApp(
-  { auth, conversation, activities, settings, personalMemories, learning, materials, goals, pool, registration, recovery, now, push }: HttpServices,
+  { auth, conversation, activities, settings, personalMemories, learning, materials, goals, delegations, pool, registration, recovery, now, push }: HttpServices,
   { logger = false, trustProxy = false, production = false }: HttpOptions = {},
 ) {
   // A hop count trusts that many proxies nearest the server.
@@ -143,6 +146,7 @@ export function createHttpApp(
       registerLearningRecord(authenticated, learning);
       registerMaterialLibrary(authenticated, materials);
       registerLearningGoals(authenticated, goals);
+      registerDelegations(authenticated, delegations);
       registerConversationSearch(authenticated, pool);
       registerToday(authenticated, pool, now);
       registerPush(authenticated, push);

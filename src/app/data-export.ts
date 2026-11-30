@@ -78,11 +78,20 @@ export function exportUserData(pool: Pool, userId: string, now = () => new Date(
       SELECT id, title, motivation, progress, status, created_at AS "createdAt", updated_at AS "updatedAt"
       FROM learning_goals WHERE user_id = $1 ORDER BY created_at, id
     `, [userId]);
+    // Grants and what was done under them; the objects themselves are exported with goals, memories and reviews.
+    const { rows: delegations } = await db.query(`
+      SELECT d.id, d.action, d.goal_id AS "goalId", d.memory_kinds AS "memoryKinds", d.email, d.expires_at AS "expiresAt",
+        d.max_uses AS "maxUses", d.uses, d.revoked_at AS "revokedAt", d.created_at AS "createdAt",
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('action', e.action, 'requestId', e.request_id, 'executedAt', e.executed_at,
+          'undoneAt', e.undone_at) ORDER BY e.executed_at) FROM delegation_executions e
+          WHERE e.user_id = d.user_id AND e.delegation_id = d.id), '[]') AS executions
+      FROM delegations d WHERE d.user_id = $1 ORDER BY d.created_at, d.id
+    `, [userId]);
     return {
       format: exportFormat.name, version: exportFormat.version, exportedAt: now().toISOString(),
       account,
       conversations: await conversations(db, userId),
-      materials, memories, goals,
+      materials, memories, goals, delegations,
       reviews: await reviews(db, userId),
     };
   });

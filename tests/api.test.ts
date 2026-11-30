@@ -13,7 +13,7 @@ import { migrate } from '../src/storage/migrate.js'
 import { seed } from '../src/storage/seed.js'
 import { ActivityViewSchema } from '../src/contracts/activity.js'
 import { agentSettingsViewSchema, defaultAgentSettings, deepSeekOutputLimit, type SaveAgentSettingsRequest } from '../src/contracts/agent-settings.js'
-import { conversationContentText, type ConversationMaterialSelection, type ConversationMaterialOption, type ConversationSnapshot, type ConversationTurn, type ReviewInvitationCommand } from '../src/contracts/conversation.js'
+import { conversationContentText, type ConversationMaterialSelection, type ConversationMaterialOption, type ConversationSnapshot, type ConversationTurn, type ReviewInvitationAnswer, type ReviewInvitationCommand } from '../src/contracts/conversation.js'
 import { readServerEvents } from '../src/contracts/event-stream.js'
 import type { User } from '../src/contracts/session.js'
 import { createTestActivity, createTestUser, removeTestActivity, removeTestUser } from './fixtures/activity.js'
@@ -102,7 +102,7 @@ test('AI review schedules from a course and resumes, defers, answers and stops t
   t.after(async () => { await desktop.close(); await phone.close(); await removeTestUser(pool, user.id) })
   const headers = { cookie }
   const snapshot = async (server = desktop) => (await server.inject({ url: '/api/conversations/' + conversationId, headers })).json<ConversationSnapshot>()
-  const command = (action: ReviewInvitationCommand['action'], reviewInvitationId: string) => ({ conversationId, action, reviewInvitationId, commandId: randomUUID() })
+  const command = (action: ReviewInvitationAnswer, reviewInvitationId: string) => ({ conversationId, action, reviewInvitationId, commandId: randomUUID() })
   const operate = (payload: ReviewInvitationCommand, server = desktop, cookieHeader = cookie) => server.inject({
     method: 'POST', url: '/api/conversation/review-invitations', headers: { cookie: cookieHeader }, payload,
   })

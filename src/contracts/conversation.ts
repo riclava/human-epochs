@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { delegableMemoryKinds, delegationActionLabels, delegationActions, delegationLimits, delegationProposalLimits } from './delegation.js'
 import { goalNoteLimit, goalProgressProposalLimit, goalTitleLimit } from './learning-goal.js'
 import type { PersonalMemorySnapshot } from './personal-memory.js'
 
@@ -137,8 +138,27 @@ const goalProgressFields = {
   progress: z.string().trim().min(1).max(goalProgressProposalLimit),
 }
 const goalProgressBlock = z.strictObject({ ...goalProgressFields, goalId: z.uuid().optional() })
+// A grant the Agent suggests after the user asked it to do something without asking each time. The server fills in the
+// goal a progress grant is for; nothing is granted until the user accepts.
+const delegationProposalFields = {
+  kind: z.literal('delegation_proposal'),
+  action: z.enum(delegationActions),
+  days: z.int().min(1).max(delegationLimits.days),
+  maxUses: z.int().min(1).max(delegationLimits.uses),
+  memoryKinds: z.array(z.enum(delegableMemoryKinds)).min(1).max(2).optional(),
+  reason: z.string().trim().max(delegationProposalLimits.reason).default(''),
+}
+const delegationProposalBlock = z.strictObject({ ...delegationProposalFields, goalId: z.uuid().optional() })
+// Moving the user's pending review. The server fills in which review; under a grant it moves at once.
+const reviewScheduleFields = {
+  kind: z.literal('review_schedule_proposal'),
+  afterDays: z.int().min(1).max(30),
+}
+const reviewScheduleBlock = z.strictObject({ ...reviewScheduleFields, reviewInvitationId: z.uuid().optional(), topic: z.string().optional() })
 
-export const conversationContentDraftSchema = z.discriminatedUnion('kind', [textBlock, excerptBlock, eventLogBlock, diagramBlock, goalProposalBlock, goalProgressBlock])
+export const conversationContentDraftSchema = z.discriminatedUnion('kind', [
+  textBlock, excerptBlock, eventLogBlock, diagramBlock, goalProposalBlock, goalProgressBlock, delegationProposalBlock, reviewScheduleBlock,
+])
 export const conversationContentSchema = z.array(z.discriminatedUnion('kind', [
   textBlock.extend({ id: z.uuid() }),
   excerptBlock.extend({ id: z.uuid() }),
@@ -146,6 +166,9 @@ export const conversationContentSchema = z.array(z.discriminatedUnion('kind', [
   z.strictObject({ ...diagramFields, id: z.uuid() }).refine(block => !diagramProblem(block), { message: 'Invalid diagram edges' }),
   z.strictObject({ ...goalProposalFields, id: z.uuid() }),
   z.strictObject({ ...goalProgressFields, goalId: z.uuid(), id: z.uuid() }),
+  z.strictObject({ ...delegationProposalFields, goalId: z.uuid().optional(), id: z.uuid() })
+    .refine(block => (block.action === 'goal_progress') === !!block.goalId && (block.action === 'save_memory') === !!block.memoryKinds),
+  z.strictObject({ ...reviewScheduleFields, reviewInvitationId: z.uuid(), topic: z.string().min(1).max(80), id: z.uuid() }),
   z.strictObject({ kind: z.literal('unavailable'), id: z.uuid() }),
 ])).min(1).refine(blocks => new Set(blocks.map(block => block.id)).size === blocks.length)
 
@@ -156,6 +179,8 @@ export type EventLogBlock = Extract<ConversationContentDraft, { kind: 'event_log
 export type DiagramBlock = Extract<ConversationContentDraft, { kind: 'diagram' }>
 export type GoalProposalBlock = Extract<ConversationContentDraft, { kind: 'goal_proposal' }>
 export type GoalProgressBlock = Extract<ConversationContent[number], { kind: 'goal_progress_proposal' }>
+export type DelegationProposalBlock = Extract<ConversationContent[number], { kind: 'delegation_proposal' }>
+export type ReviewScheduleBlock = Extract<ConversationContent[number], { kind: 'review_schedule_proposal' }>
 
 // The text view keeps every relation in order and lists nodes that have no relation, so it carries the whole diagram.
 export function diagramLines(block: Pick<DiagramBlock, 'nodes' | 'edges'>) {
@@ -188,6 +213,8 @@ export function conversationContentText(content: readonly ConversationContentDra
     // The model sees what it proposed, so it does not propose the same goal again.
     if (block.kind === 'goal_proposal') return [`（提议设为学习目标：${block.title}）`]
     if (block.kind === 'goal_progress_proposal') return [`（提议把目标进展更新为：${block.progress}）`]
+    if (block.kind === 'delegation_proposal') return [`（提议代办授权：${delegationActionLabels[block.action]}，${block.days} 天内最多 ${block.maxUses} 次）`]
+    if (block.kind === 'review_schedule_proposal') return [`（提议把复习改到 ${block.afterDays} 天后）`]
     return []
   }).join('\n\n') || null
 }
@@ -222,11 +249,20 @@ export interface ReviewInvitation {
   conversationTitle: string | null
 }
 
-export const reviewInvitationCommandSchema = z.strictObject({
+const reviewCommandFields = {
   conversationId: z.uuid().toLowerCase(), commandId: z.uuid().toLowerCase(), reviewInvitationId: z.uuid().toLowerCase(),
-  action: z.enum(['accept', 'later', 'stop']),
-})
+}
+export const reviewInvitationCommandSchema = z.union([
+  z.strictObject({ ...reviewCommandFields, action: z.enum(['accept', 'later', 'stop']) }),
+  // Moves a review that is waiting, as an Agent proposal in the user's reply suggested.
+  z.strictObject({
+    ...reviewCommandFields, action: z.literal('reschedule'), afterDays: z.int().min(1).max(30),
+    proposal: z.strictObject({ requestId: z.uuid().toLowerCase(), blockId: z.uuid().toLowerCase() }),
+  }),
+])
 export type ReviewInvitationCommand = z.infer<typeof reviewInvitationCommandSchema>
+// What the invitation card itself offers.
+export type ReviewInvitationAnswer = Exclude<ReviewInvitationCommand['action'], 'reschedule'>
 
 export interface ConversationListItem {
   conversationId: string
@@ -265,6 +301,8 @@ export interface ConversationSnapshot extends PersonalMemorySnapshot {
   mode: ConversationMode
   turns: ConversationTurn[]
   reviewInvitation?: ReviewInvitation
+  // Proposals in these replies that were carried out: by the user's own confirmation, or under a grant.
+  proposalOutcomes: Record<string, 'accepted' | 'delegated'>
   starter?: Pick<ConversationMaterialOption, 'discussionVersion' | 'title' | 'question'>
 }
 

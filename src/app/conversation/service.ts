@@ -1,12 +1,13 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { ConversationCommand, ConversationProgress, ConversationSnapshot, ConversationTurn, ReviewInvitationCommand, SendConversationCommand, UserConversationTurn } from "../../contracts/conversation.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
-import { readDueReviewInvitation } from "../../review/invitations.js";
+import { readConfirmedReschedules, readDueReviewInvitation } from "../../review/invitations.js";
 import type { ObserveRun } from "../../runtime/diagnostics.js";
 import type { ReplyDelta } from "../../runtime/model.js";
 import { createTurnRunner, type TurnReply } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
 import type { createAgentSettingsService } from "../agent-settings.js";
+import { readDelegatedProposals } from "../delegations.js";
 import { readPersonalMemories } from "../personal-memories.js";
 import { loadContext } from "./context.js";
 import { isDeletedConversation, listConversations, readConversationHeading, runConversationCommand } from "./conversations.js";
@@ -31,6 +32,18 @@ type ConversationLog = (event: Parameters<ObserveRun>[0] & { attempt: number } |
   explanationSource?: UserConversationTurn["explanationSource"];
   reason?: string;
 }) => void;
+
+// Reschedules and progress the user confirmed, or that a grant carried out. Confirmed progress is read from the goal
+// itself on the client, so only delegated progress is marked here.
+async function readProposalOutcomes(db: PoolClient, userId: string, turns: ConversationTurn[]) {
+  const blockIds = turns.flatMap(turn => turn.kind === "user" ? turn.replyBlocks ?? [] : [])
+    .filter(block => block.kind === "goal_progress_proposal" || block.kind === "review_schedule_proposal").map(block => block.id);
+  if (!blockIds.length) return {};
+  const outcomes: ConversationSnapshot["proposalOutcomes"] = {};
+  for (const id of await readConfirmedReschedules(db, userId, blockIds)) outcomes[id] = "accepted";
+  for (const id of await readDelegatedProposals(db, userId, blockIds)) outcomes[id] = "delegated";
+  return outcomes;
+}
 
 export function createConversationService(
   pool: Pool, settings: Pick<ReturnType<typeof createAgentSettingsService>, "view" | "execution">,
@@ -109,16 +122,16 @@ export function createConversationService(
   // A deleted conversation has no snapshot.
   async function readSnapshot(userId: string, conversationId: string): Promise<ConversationSnapshot | null> {
     if (await isDeletedConversation(pool, userId, conversationId)) return null;
-    const [{ turns, title, goalId, reviewInvitation, personal }, { onlineModelAvailable }] = await Promise.all([inTransaction(pool, async db => {
+    const [{ turns, title, goalId, reviewInvitation, personal, proposalOutcomes }, { onlineModelAvailable }] = await Promise.all([inTransaction(pool, async db => {
       await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
       const turns = await readTurns(db, userId, conversationId);
       const { title, goalId } = await readConversationHeading(db, userId, conversationId);
       const reviewInvitation = await readDueReviewInvitation(db, userId, now());
       const personal = await readPersonalMemories(db, userId);
-      return { turns, title, goalId, reviewInvitation, personal };
+      return { turns, title, goalId, reviewInvitation, personal, proposalOutcomes: await readProposalOutcomes(db, userId, turns) };
     }), settings.view()]);
     const starter = !turns.length && onlineModelAvailable ? publishedDiscussions[0] : undefined;
-    return { conversationId, title, goalId, turns, ...personal, mode: onlineModelAvailable ? "model" : "guided", ...(reviewInvitation ? { reviewInvitation } : {}),
+    return { conversationId, title, goalId, turns, ...personal, proposalOutcomes, mode: onlineModelAvailable ? "model" : "guided", ...(reviewInvitation ? { reviewInvitation } : {}),
       ...(starter ? { starter: { discussionVersion: starter.discussionVersion, title: starter.title, question: starter.question } } : {}) };
   }
 

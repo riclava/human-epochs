@@ -180,8 +180,11 @@ CREATE TABLE review_invitation_command_receipts (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   command_id uuid NOT NULL,
   review_invitation_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('accept', 'later', 'stop')),
+  action text NOT NULL CHECK (action IN ('accept', 'later', 'stop', 'reschedule')),
   question_request_id uuid,
+  -- A reschedule the user confirmed from an Agent proposal, so every device shows that proposal as done.
+  proposal_block_id uuid,
+  CHECK ((action = 'reschedule') = (proposal_block_id IS NOT NULL)),
   PRIMARY KEY (user_id, command_id)
 );
 
@@ -363,3 +366,61 @@ CREATE INDEX push_subscriptions_by_user ON push_subscriptions (user_id);
 
 CREATE INDEX review_invitations_to_announce ON review_invitations (due_at)
   WHERE notified_at IS NULL AND question_request_id IS NULL AND NOT cancelled;
+
+-- What the user lets the Agent do without asking each time. A grant names one action, the object it may touch, until
+-- when and how many times; every execution checks it again. Revoking keeps the row so replayed commands are recognised.
+CREATE TABLE delegations (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id uuid NOT NULL,
+  revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
+  action text NOT NULL CHECK (action IN ('goal_progress', 'save_memory', 'reschedule_review', 'email_review_reminder')),
+  -- The object: the goal whose progress may change, the memory kinds that may be saved, or the address mail goes to.
+  -- Rescheduling applies to the user's own reviews and names no further object.
+  goal_id uuid,
+  memory_kinds text[] CHECK (memory_kinds <@ ARRAY['statement', 'wish']::text[] AND cardinality(memory_kinds) > 0),
+  email text CHECK (email = lower(email)),
+  expires_at timestamptz NOT NULL,
+  max_uses integer NOT NULL CHECK (max_uses BETWEEN 1 AND 100),
+  uses integer NOT NULL DEFAULT 0 CHECK (uses BETWEEN 0 AND max_uses),
+  revoked_at timestamptz,
+  -- The Agent proposal it was granted from.
+  proposal_request_id uuid,
+  proposal_block_id uuid,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (user_id, id),
+  -- A grant for a deleted goal has nothing left to act on.
+  FOREIGN KEY (user_id, goal_id) REFERENCES learning_goals(user_id, id) ON DELETE CASCADE,
+  CHECK ((proposal_request_id IS NULL) = (proposal_block_id IS NULL)),
+  CHECK (CASE action
+    WHEN 'goal_progress' THEN goal_id IS NOT NULL AND memory_kinds IS NULL AND email IS NULL
+    WHEN 'save_memory' THEN goal_id IS NULL AND memory_kinds IS NOT NULL AND email IS NULL
+    WHEN 'reschedule_review' THEN goal_id IS NULL AND memory_kinds IS NULL AND email IS NULL
+    ELSE goal_id IS NULL AND memory_kinds IS NULL AND email IS NOT NULL END)
+);
+
+CREATE UNIQUE INDEX delegations_by_proposal ON delegations (user_id, proposal_block_id) WHERE proposal_block_id IS NOT NULL;
+
+CREATE TABLE delegation_command_receipts (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  command_id uuid NOT NULL,
+  command_fingerprint text NOT NULL CHECK (length(command_fingerprint) = 64),
+  PRIMARY KEY (user_id, command_id)
+);
+
+-- One thing the Agent did under a grant. The operation ID is what prompted it (a reply block, a memory proposal or a
+-- due review), so the same prompt never acts twice. `detail` keeps what undoing needs and names the object touched.
+CREATE TABLE delegation_executions (
+  user_id uuid NOT NULL,
+  action text NOT NULL CHECK (action IN ('goal_progress', 'save_memory', 'reschedule_review', 'email_review_reminder')),
+  operation_id uuid NOT NULL,
+  delegation_id uuid NOT NULL,
+  -- The conversation turn it came from, when it came from one.
+  request_id uuid,
+  detail jsonb NOT NULL,
+  executed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  undone_at timestamptz,
+  PRIMARY KEY (user_id, action, operation_id),
+  FOREIGN KEY (user_id, delegation_id) REFERENCES delegations(user_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX delegation_executions_by_request ON delegation_executions (user_id, request_id) WHERE request_id IS NOT NULL;

@@ -9,6 +9,7 @@ import { recordReviewAttempt } from "../../review/learning-record.js";
 import { intervalForOutcome } from "../../review/proposal.js";
 import type { TurnReply } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
+import { applyDelegatedProposals } from "../delegated-actions.js";
 import { enqueueExtraction } from "../memory-candidates.js";
 import { isDeletedConversation, touchConversation } from "./conversations.js";
 import { enqueueSummary } from "./summaries.js";
@@ -231,6 +232,8 @@ export function publishTurn(
     if (published.rows[0]) {
       if (replyBlocks && memory) await recordMemoryUse(db, userId, requestId, memory, memoryRevision);
       if (replyBlocks && extractMemories) await enqueueExtraction(db, userId, requestId);
+      // Proposals a grant covers are carried out with the reply, before a new review from it is scheduled.
+      if (replyBlocks) await applyDelegatedProposals(db, userId, requestId, replyBlocks, now);
       // A review answer keeps the original discussion as its evidence; a new discussion offers its own sources.
       const discussion = review ?? published.rows[0].materialContext;
       if (review && output?.reviewOutcome) {

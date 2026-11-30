@@ -135,3 +135,14 @@ async function writeMemory(db: PoolClient, userId: string, id: string, command: 
       revision = personal_memories.revision + 1, updated_at = clock_timestamp()
   `, [userId, id, command.kind, command.body, command.topic, command.authorizedForTutoring, command.expiresAt, command.sourceRequestId ?? null])
 }
+
+// Forgets a memory saved under a delegation when the user undoes it; replies that used it lose their text as with any
+// forget. Returns false when the memory is already gone.
+export async function forgetPersonalMemory(db: PoolClient, userId: string, id: string) {
+  const { rowCount } = await db.query(
+    'SELECT 1 FROM personal_memories WHERE user_id = $1 AND id = $2 AND body IS NOT NULL FOR UPDATE', [userId, id])
+  if (!rowCount) return false
+  await writeMemory(db, userId, id, { operation: 'forget', id, expectedRevision: 1, commandId: id })
+  await invalidateMemory(db, userId, id)
+  return true
+}
