@@ -101,10 +101,11 @@ export function ConversationListPanel({ userId, items, loaded, error, currentId,
   }
 
   return <section className="conversation-list" aria-labelledby={id + '-heading'}>
-    <div className="conversation-list-header">
-      <h2 id={id + '-heading'}>最近的对话</h2>
-      <button ref={startButton} type="button" className="new-conversation" onClick={onStart}>新对话</button>
-    </div>
+    <button ref={startButton} type="button" className="new-conversation" onClick={onStart}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      新对话
+    </button>
+    <h2 id={id + '-heading'}>最近的对话</h2>
     <p className="sr-only" role="status">{status}</p>
     {failure && !deleting && <p className="form-error conversation-list-failure" role="alert">{failure}</p>}
     {error && <div className="conversation-list-error">
@@ -124,18 +125,18 @@ export function ConversationListPanel({ userId, items, loaded, error, currentId,
           </form>
           : <div className="conversation-item">
             <a href={conversationHref(item.conversationId)} onClick={onNavigate}
-              aria-current={item.conversationId === currentId ? 'page' : undefined}>{item.title}</a>
-            <button type="button" className="conversation-actions-toggle" aria-label={item.title + ' 的操作'}
+              aria-current={item.conversationId === currentId ? 'page' : undefined} title={item.title}><span>{item.title}</span></a>
+            <button type="button" className="conversation-actions-toggle quiet" aria-label={item.title + ' 的操作'}
               aria-expanded={actionsFor === item.conversationId} aria-controls={id + '-actions-' + item.conversationId}
               ref={element => { if (element) toggles.current.set(item.conversationId, element); else toggles.current.delete(item.conversationId) }}
               onClick={() => setActionsFor(value => value === item.conversationId ? null : item.conversationId)}>
-              <span aria-hidden="true">⋯</span>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></svg>
             </button>
           </div>}
         <div className="conversation-actions" id={id + '-actions-' + item.conversationId}
           hidden={actionsFor !== item.conversationId || renaming === item.conversationId}>
           <button type="button" onClick={() => { setFailure(''); setRenaming(item.conversationId) }}>重命名</button>
-          <button type="button" onClick={() => { setFailure(''); setDeleting(item) }}>删除</button>
+          <button type="button" className="danger" onClick={() => { setFailure(''); setDeleting(item) }}>删除</button>
         </div>
       </li>)}
     </ul>}

@@ -80,9 +80,12 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
       }}>
         <div className="sidebar-brand">
           <a href={home.href} onClick={onNavigationClick} aria-label={'Human Epochs ' + home.title}>{brand}</a>
-          <button ref={toggle} className="navigation-toggle" aria-expanded={navigationOpen}
-            aria-controls="workspace-navigation" onClick={() => setNavigationOpen(value => !value)}>
-            {navigationOpen ? '收起导航' : '展开导航'}
+          <button ref={toggle} type="button" className="navigation-toggle quiet" aria-expanded={navigationOpen}
+            aria-controls="workspace-navigation" aria-label={navigationOpen ? '收起导航' : '展开导航'}
+            onClick={() => setNavigationOpen(value => !value)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+              {navigationOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            </svg>
           </button>
         </div>
         <div className="sidebar-content" id="workspace-navigation">
@@ -96,9 +99,13 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
             currentId={conversationId} onReplace={conversations.replace} onRefresh={conversations.refresh}
             onNavigate={onNavigationClick} onStart={startConversation} onUnauthorized={onUnauthorized} />
           {user.emailVerified === false && <a className="sidebar-notice" href="#/account" onClick={onNavigationClick}>邮箱还没有确认</a>}
-          <div className="sidebar-account"><span className="avatar" aria-hidden="true">{Array.from(user.displayName)[0]}</span><a href="#/account" className="account-link" onClick={onNavigationClick}
-            aria-current={href === '#/account' ? 'page' : undefined} aria-label={`账号设置：${user.displayName}`}>{user.displayName}</a>
-            <button onClick={onSignOut}>退出</button></div>
+          <div className="sidebar-account">
+            <a href="#/account" className="account-link" onClick={onNavigationClick}
+              aria-current={href === '#/account' ? 'page' : undefined} aria-label={`账号设置：${user.displayName}`}>
+              <span className="avatar" aria-hidden="true">{Array.from(user.displayName)[0]}</span><span>{user.displayName}</span>
+            </a>
+            <button type="button" className="quiet" onClick={onSignOut}>退出</button>
+          </div>
         </div>
       </aside>
       <main ref={main} id="main" tabIndex={-1} className={paneClassName} aria-labelledby={heading.id}>

@@ -54,9 +54,11 @@ export function ConversationTurnMessage({ turn, status, preview, memory, usedMem
   const unavailableMessage = turn.kind === 'review_question' ? '这道复习题已不可用。' : '这部分回复已失效。'
   return <div className={targeted ? 'conversation-turn is-target' : 'conversation-turn'} id={'turn-' + turn.requestId}
     tabIndex={targeted ? -1 : undefined} aria-current={targeted ? 'location' : undefined}>
-    {turn.kind === 'user' && <div className="user-message"><strong className="sr-only">你</strong><p>{turn.messageText}</p>
-      {turn.materialContext && <details className="turn-sources"><summary>查看当轮材料</summary>
-        <SourceQuotes sources={turn.materialContext.sources} /></details>}
+    {turn.kind === 'user' && <div className="user-message">
+      <div className="user-bubble"><strong className="sr-only">你</strong><p>{turn.messageText}</p>
+        {turn.materialContext && <details className="turn-sources"><summary>查看当轮材料</summary>
+          <SourceQuotes sources={turn.materialContext.sources} /></details>}
+      </div>
       {memory}
     </div>}
     <div className="agent-message"><strong>{source ?? 'Human Epochs'}</strong>

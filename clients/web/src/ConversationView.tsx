@@ -42,7 +42,7 @@ function ReplyStatus({ status, progress, retry, canSend }: {
     failed: '这条消息已保存，回复未完成。你可以继续发送消息。',
     stopped: '已停止回复。你可以继续发送消息。',
   }
-  return <div className="turn-status">
+  return <div className="turn-status" data-status={status}>
     <span>{messages[status]}</span>
     {status === 'retryable' && <button type="button" disabled={!canSend} onClick={retry}>重试回复</button>}
   </div>
@@ -140,8 +140,10 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   return (
     <ProposalsContext.Provider value={proposals}>
       <header className="conversation-header">
-        <h1 id={heading.id}>{snapshot ? conversationTitle ?? snapshot.title ?? '新对话' : heading.text}</h1>
-        {snapshot && <span className="conversation-mode">{snapshot.mode === 'guided' ? '本地引导' : '在线模型'}</span>}
+        <div className="conversation-title">
+          <h1 id={heading.id}>{snapshot ? conversationTitle ?? snapshot.title ?? '新对话' : heading.text}</h1>
+          {snapshot && <span className="conversation-mode">{snapshot.mode === 'guided' ? '本地引导' : '在线模型'}</span>}
+        </div>
         {snapshot?.title && <ConversationGoalPicker userId={userId} conversationId={snapshot.conversationId} goalId={snapshot.goalId}
           onUnauthorized={onUnauthorized} onChanged={() => { conversation.refresh(); void learningGoals.reload() }} />}
       </header>
@@ -211,15 +213,21 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
                 }
               }} />
             <div className="conversation-toolbar">
-              <span id="conversation-send-help">{!snapshot && !loadError ? '正在读取对话…' : busy ? '这条消息结束后可以继续发送。' : 'Enter 发送 · Shift + Enter 换行'}</span>
+              <span id="conversation-send-help">{!snapshot && !loadError ? '正在读取对话…' : busy ? '这条消息结束后可以继续发送。'
+                : <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>}</span>
               <AttachMaterialDialog userId={userId} onUnauthorized={onUnauthorized} budget={materialBudget(draft.leaveDiscussion ? null : discussion)} disabled={busy || !!activeReviewInvitationId}
                 inDiscussion={draft.leaveDiscussion ? [] : discussion?.sourceIds ?? []}
                 onAttach={attachment => { conversation.saveDraft({ ...draft, requestId: undefined, attachment }); field.current?.focus() }} />
               {controls.kind === 'stop' ? <button type="button" disabled={controls.disabled} onClick={() => {
                 field.current?.focus()
                 void conversation.stop(controls.requestId)
-              }}>{controls.disabled ? '正在停止…' : '停止回复'}</button>
-                : <button type="submit" disabled={controls.disabled} aria-label="发送消息">发送<span aria-hidden="true">↑</span></button>}
+              }}>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+                {controls.disabled ? '正在停止…' : '停止回复'}
+              </button>
+                : <button type="submit" className="primary send-message" disabled={controls.disabled} aria-label="发送消息">
+                  发送<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+                </button>}
             </div>
           </form>
           {stopError && <p role="alert" className="form-error">{stopError}</p>}
