@@ -1,18 +1,18 @@
 import type { Pool, PoolClient } from "pg";
 import type { ConversationCommand, ConversationProgress, ConversationSnapshot, ConversationTurn, ReviewInvitationCommand, SendConversationCommand, UserConversationTurn } from "../../contracts/conversation.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
-import { readConfirmedReschedules, readDueReviewInvitation } from "../../review/invitations.js";
+import { readConfirmedReschedules, readDueReviewInvitation } from "../../objects/reviews/invitations.js";
 import type { ObserveRun } from "../../runtime/diagnostics.js";
 import type { ReplyDelta } from "../../runtime/model.js";
 import { createTurnRunner, type TurnReply } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
 import type { createAgentSettingsService } from "../agent-settings.js";
-import { readDelegatedProposals } from "../delegations.js";
-import { readPersonalMemories } from "../personal-memories.js";
+import { readDelegatedProposals } from "../../objects/delegations/delegations.js";
+import { readPersonalMemories } from "../../objects/memories/memories.js";
 import { loadContext } from "./context.js";
-import { isDeletedConversation, listConversations, readConversationHeading, runConversationCommand } from "./conversations.js";
+import { isDeletedConversation, listConversations, readConversationHeading, runConversationCommand } from "../../objects/conversations/conversations.js";
 import { listMaterials } from "./materials.js";
-import { runReviewInvitationCommand } from "./review-invitations.js";
+import { runReviewInvitationCommand } from "../../objects/reviews/review-invitations.js";
 import { isActiveAttempt, publishTurn, readTurns, receiveTurn, stopActiveTurn, type TurnMemory } from "./turns.js";
 
 type PreparedTurn =

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import type { createPersonalMemoryService } from '../app/personal-memories.js'
+import type { createPersonalMemoryService } from '../objects/memories/memories.js'
 import { personalMemoryCommandSchema } from '../contracts/personal-memory.js'
 
 export function registerPersonalMemories(api: FastifyInstance, memory: ReturnType<typeof createPersonalMemoryService>) {

@@ -1,5 +1,5 @@
-import type { PersonalMemory } from "../contracts/personal-memory.js";
-import { relevanceTokens } from "../runtime/text-relevance.js";
+import type { PersonalMemory } from "../../contracts/personal-memory.js";
+import { relevanceTokens } from "../../runtime/text-relevance.js";
 
 export { relevanceTokens };
 

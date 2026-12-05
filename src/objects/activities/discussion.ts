@@ -1,9 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 import { publishedDiscussions } from "../../courses/catalog.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { createActivity } from "../../activities/activities.js";
-import { readPublishedMaterialContext } from "../conversation/materials.js";
-import { readDiscussion } from "../conversation/turns.js";
+import { createActivity } from "./activities.js";
+import { readPublishedMaterialContext } from "../../app/conversation/materials.js";
+import { readDiscussion } from "../../app/conversation/turns.js";
 
 export function startDiscussionActivity(pool: Pool, userId: string, requestId: string) {
   return inTransaction(pool, async db => {

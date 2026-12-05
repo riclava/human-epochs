@@ -1,8 +1,8 @@
 import type { Pool, PoolClient } from "pg";
 import type { ActivityConversationTurn, ActivityView } from "../../contracts/activity.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { getActivity, lockActivity, requestHintInTransaction } from "../../activities/activities.js";
-import { readDiscussionOrigin } from "./discussion-activities.js";
+import { getActivity, lockActivity, requestHintInTransaction } from "./activities.js";
+import { readDiscussionOrigin } from "./discussion.js";
 
 type ActivityMessage = Omit<ActivityConversationTurn, "replyText" | "status">;
 type Target = { userId: string; activityId: string };

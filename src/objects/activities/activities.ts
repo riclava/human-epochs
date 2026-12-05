@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { ActivityViewSchema, type ActivityView, type RequestHintCommand, type RequestHintResult } from "../contracts/activity.js";
-import { inTransaction } from "../storage/transaction.js";
+import { ActivityViewSchema, type ActivityView, type RequestHintCommand, type RequestHintResult } from "../../contracts/activity.js";
+import { inTransaction } from "../../storage/transaction.js";
 
 export async function listActivities(db: Pool, userId: string) {
   const result = await db.query<{ activityId: string; title: string }>(`

@@ -1,6 +1,6 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
-import { materialLabelLimit } from "../contracts/conversation.js";
+import { materialLabelLimit } from "../../contracts/conversation.js";
 import type { FetchedPage } from "./web-page-fetch.js";
 
 // Turns a fetched page into the material's name and plain text. Only the HTML is parsed; no script on the page runs.

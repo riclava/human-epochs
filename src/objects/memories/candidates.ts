@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { PersonalMemoryCandidate, PersonalMemoryCommand } from '../contracts/personal-memory.js'
+import type { PersonalMemoryCandidate, PersonalMemoryCommand } from '../../contracts/personal-memory.js'
 
 type AcceptCommand = Extract<PersonalMemoryCommand, { operation: 'accept_candidate' }>
 

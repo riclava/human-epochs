@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { createLearningService } from "../app/learning-record.js";
+import type { createLearningService } from "../objects/reviews/service.js";
 import { learningCommandSchema } from "../contracts/learning.js";
 
 export function registerLearningRecord(api: FastifyInstance, learning: ReturnType<typeof createLearningService>) {

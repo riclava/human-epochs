@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import type { ConversationSource, ReviewInvitationCommand, ReviewInvitation } from "../contracts/conversation.js";
-import { publishedDiscussions } from "../courses/catalog.js";
+import type { ConversationSource, ReviewInvitationCommand, ReviewInvitation } from "../../contracts/conversation.js";
+import { publishedDiscussions } from "../../courses/catalog.js";
 import type { ReviewProposal } from "./proposal.js";
 
 interface StoredReviewInvitation {

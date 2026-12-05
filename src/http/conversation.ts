@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { createActivityService } from "../app/activities/service.js";
+import type { createActivityService } from "../objects/activities/service.js";
 import type { createConversationService } from "../app/conversation/service.js";
 import {
   conversationCommandSchema, conversationTextLimit, conversationTitleLimit, reviewInvitationCommandSchema, sendConversationCommandSchema,

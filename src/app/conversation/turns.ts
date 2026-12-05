@@ -4,14 +4,14 @@ import {
   conversationContentSchema, type ConversationContent, type ConversationMaterialContext, type ConversationMaterialSelection,
   type ConversationTurn, type ReviewQuestionTurn, type SendConversationCommand, type UserConversationTurn,
 } from "../../contracts/conversation.js";
-import { readReviewInvitations, scheduleReviewInvitation } from "../../review/invitations.js";
-import { recordReviewAttempt } from "../../review/learning-record.js";
-import { intervalForOutcome } from "../../review/proposal.js";
+import { readReviewInvitations, scheduleReviewInvitation } from "../../objects/reviews/invitations.js";
+import { recordReviewAttempt } from "../../objects/reviews/record.js";
+import { intervalForOutcome } from "../../objects/reviews/proposal.js";
 import type { TurnReply } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { applyDelegatedProposals } from "../delegated-actions.js";
-import { enqueueExtraction } from "../memory-candidates.js";
-import { isDeletedConversation, touchConversation } from "./conversations.js";
+import { applyDelegatedProposals } from "../../objects/delegations/actions.js";
+import { enqueueExtraction } from "../../objects/memories/candidates.js";
+import { isDeletedConversation, touchConversation } from "../../objects/conversations/conversations.js";
 import { enqueueSummary } from "./summaries.js";
 import { discussionChain } from "./history.js";
 import { materialView, namedMaterial, resolveMaterialContext, type StoredMaterialContext } from "./materials.js";

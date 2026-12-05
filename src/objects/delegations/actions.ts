@@ -1,12 +1,12 @@
 import type { Pool, PoolClient } from "pg";
-import type { ConversationContent } from "../contracts/conversation.js";
-import type { DelegationAction } from "../contracts/delegation.js";
-import type { PersonalMemoryKind } from "../contracts/personal-memory.js";
-import { moveReviewInvitation, readDueReviewInvitation } from "../review/invitations.js";
-import { inTransaction } from "../storage/transaction.js";
-import { applyGoalProgress } from "./learning-goals.js";
-import type { MailSettings } from "./mail.js";
-import { acceptCandidate } from "./memory-candidates.js";
+import type { ConversationContent } from "../../contracts/conversation.js";
+import type { DelegationAction } from "../../contracts/delegation.js";
+import type { PersonalMemoryKind } from "../../contracts/personal-memory.js";
+import { moveReviewInvitation, readDueReviewInvitation } from "../reviews/invitations.js";
+import { inTransaction } from "../../storage/transaction.js";
+import { applyGoalProgress } from "../goals/goals.js";
+import type { MailSettings } from "../../app/mail.js";
+import { acceptCandidate } from "../memories/candidates.js";
 
 // Acting under a grant. Each executor runs inside the transaction that produced what prompted it, takes the grant row
 // with a lock and checks it again at that moment: not revoked, not expired, uses left and the object matches. The

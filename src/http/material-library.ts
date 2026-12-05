@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import type { createMaterialLibrary } from "../app/material-library.js";
-import { WebPageError } from "../app/web-page-fetch.js";
+import type { createMaterialLibrary } from "../objects/materials/materials.js";
+import { WebPageError } from "../objects/materials/web-page-fetch.js";
 import { materialCommandSchema, webPageCommandSchema } from "../contracts/material.js";
 
 export function registerMaterialLibrary(api: FastifyInstance, library: ReturnType<typeof createMaterialLibrary>) {

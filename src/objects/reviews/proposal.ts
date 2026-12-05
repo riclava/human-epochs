@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ConversationSource } from "../contracts/conversation.js";
+import type { ConversationSource } from "../../contracts/conversation.js";
 
 const text = (max: number) => z.string().trim().min(1).max(max)
   .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value));

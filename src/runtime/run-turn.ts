@@ -1,5 +1,5 @@
 import type { ConversationContentDraft, ConversationMode, ConversationProgress, UserConversationTurn } from "../contracts/conversation.js";
-import type { ReviewOutcome, ReviewProposal } from "../review/proposal.js";
+import type { ReviewOutcome, ReviewProposal } from "../objects/reviews/proposal.js";
 import { defaultAgentSettings, type AgentSettings } from "../contracts/agent-settings.js";
 import type { ObserveRun } from "./diagnostics.js";
 import { settleProposals, splitConversationReply, type ProposalContext } from "./conversation-blocks.js";

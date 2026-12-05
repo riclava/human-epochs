@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "../app/auth.js";
 import { memoirCourse, publishedCourses } from "../courses/catalog.js";
-import { createActivity } from "../activities/activities.js";
+import { createActivity } from "../objects/activities/activities.js";
 import type { Pool } from "pg";
 
 export async function seed(pool: Pool): Promise<void> {

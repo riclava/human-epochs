@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { createLearningGoalService, GoalRefusal } from '../app/learning-goals.js'
+import type { createLearningGoalService, GoalRefusal } from '../objects/goals/goals.js'
 import { activeLearningGoalLimit, learningGoalCommandSchema, learningGoalLimit } from '../contracts/learning-goal.js'
 
 const refusals: Record<GoalRefusal, [number, string]> = {

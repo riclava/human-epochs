@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
-import type { AgentSettings } from '../contracts/agent-settings.js'
-import { memoryCandidateLimit, memoryExtractionSchema, type MemoryExtraction } from '../contracts/personal-memory.js'
-import type { ModelClient } from '../runtime/model.js'
-import { inTransaction } from '../storage/transaction.js'
-import { applyDelegatedMemory } from './delegated-actions.js'
+import type { AgentSettings } from '../../contracts/agent-settings.js'
+import { memoryCandidateLimit, memoryExtractionSchema, type MemoryExtraction } from '../../contracts/personal-memory.js'
+import type { ModelClient } from '../../runtime/model.js'
+import { inTransaction } from '../../storage/transaction.js'
+import { applyDelegatedMemory } from '../delegations/actions.js'
 
 interface ExtractionJob {
   userId: string

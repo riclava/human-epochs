@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { createActivityService } from "../app/activities/service.js";
+import type { createActivityService } from "../objects/activities/service.js";
 import { conversationTextLimit } from "../contracts/conversation.js";
 import { RequestHintCommandSchema } from "../contracts/activity.js";
 

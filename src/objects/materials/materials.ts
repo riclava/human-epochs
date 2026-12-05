@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { materialTextLimit } from "../contracts/conversation.js";
-import type { MaterialItem, MaterialLibrary } from "../contracts/material.js";
-import { inTransaction } from "../storage/transaction.js";
-import { fingerprintOf, materialSourceId } from "./conversation/materials.js";
-import { createRateLimit } from "./rate-limit.js";
+import { materialTextLimit } from "../../contracts/conversation.js";
+import type { MaterialItem, MaterialLibrary } from "../../contracts/material.js";
+import { inTransaction } from "../../storage/transaction.js";
+import { fingerprintOf, materialSourceId } from "../../app/conversation/materials.js";
+import { createRateLimit } from "../../app/rate-limit.js";
 import { checkWebAddress, fetchWebPage, WebPageError } from "./web-page-fetch.js";
 import { pageText } from "./web-page-text.js";
 

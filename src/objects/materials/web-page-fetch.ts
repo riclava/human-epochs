@@ -4,7 +4,7 @@ import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import type { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import type { WebPageFailureReason } from "../contracts/material.js";
+import type { WebPageFailureReason } from "../../contracts/material.js";
 
 // Fetches one public web page for the user's material library. The server makes the request, so every address it
 // connects to is checked: a page must not be able to point the server at itself, the private network or a cloud

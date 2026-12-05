@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import type { LearningCommand, LearningRecord, LearningTopic, ReviewResult } from "../contracts/learning.js";
+import type { LearningCommand, LearningRecord, LearningTopic, ReviewResult } from "../../contracts/learning.js";
 import { reviewSourceAvailable, type SavedSource } from "./invitations.js";
 import type { ReviewOutcome, ReviewProposal } from "./proposal.js";
 

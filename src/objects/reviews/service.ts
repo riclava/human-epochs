@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
-import type { LearningCommand } from "../contracts/learning.js";
-import { applyLearningCommand, readLearningRecord } from "../review/learning-record.js";
-import { inTransaction } from "../storage/transaction.js";
+import type { LearningCommand } from "../../contracts/learning.js";
+import { applyLearningCommand, readLearningRecord } from "./record.js";
+import { inTransaction } from "../../storage/transaction.js";
 
 export function createLearningService(pool: Pool) {
   return {

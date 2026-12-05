@@ -1,8 +1,8 @@
 import type { Pool } from "pg";
 import type { RequestHintCommand } from "../../contracts/activity.js";
-import { getActivity, listActivities, requestHint } from "../../activities/activities.js";
+import { getActivity, listActivities, requestHint } from "./activities.js";
 import { readActivityConversation, sendActivityMessage, type ActivityMessageInput } from "./conversation.js";
-import { startDiscussionActivity } from "./discussion-activities.js";
+import { startDiscussionActivity } from "./discussion.js";
 
 export function createActivityService(pool: Pool) {
   return {

@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
   activeLearningGoalLimit, learningGoalLimit, type LearningGoal, type LearningGoalActivity, type LearningGoalCommand, type LearningGoalList,
-} from '../contracts/learning-goal.js'
-import { inTransaction } from '../storage/transaction.js'
+} from '../../contracts/learning-goal.js'
+import { inTransaction } from '../../storage/transaction.js'
 
 export type GoalRefusal = 'conflict' | 'missing' | 'limit' | 'invalid_proposal'
 type GoalOutcome = { kind: 'saved'; list: LearningGoalList } | { kind: GoalRefusal }

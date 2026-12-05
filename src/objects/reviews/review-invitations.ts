@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { ReviewInvitationCommand } from "../../contracts/conversation.js";
-import { applyReviewInvitationCommand } from "../../review/invitations.js";
+import { applyReviewInvitationCommand } from "./invitations.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { touchConversation } from "./conversations.js";
+import { touchConversation } from "../conversations/conversations.js";
 
 export function runReviewInvitationCommand(pool: Pool, userId: string, command: ReviewInvitationCommand, now: Date) {
   return inTransaction(pool, async db => {

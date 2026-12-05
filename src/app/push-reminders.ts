@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { readDueReviewInvitation } from "../review/invitations.js";
+import { readDueReviewInvitation } from "../objects/reviews/invitations.js";
 import { inTransaction } from "../storage/transaction.js";
 import { tokenDigest } from "./auth.js";
 import { sendPush, type PushSubscriptionKeys, type VapidKeys } from "./web-push.js";

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { memoryApplies, memoryRelevance, relevanceTokens, selectMemories } from '../src/app/memory-relevance.js'
+import { memoryApplies, memoryRelevance, relevanceTokens, selectMemories } from '../src/objects/memories/relevance.js'
 
 const memory = (id: string, topic: string, body: string) => ({ id, topic, body })
 const exam = memory('exam', '雅思', '我准备明年三月考雅思，目标总分 7 分。')

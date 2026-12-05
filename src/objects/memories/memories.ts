@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import type { PersonalMemoryCommand, PersonalMemory, PersonalMemorySnapshot } from '../contracts/personal-memory.js'
-import { inTransaction } from '../storage/transaction.js'
-import { acceptCandidate, readCandidateState, rejectCandidate, setSuggestions } from './memory-candidates.js'
-import { selectMemories } from './memory-relevance.js'
+import type { PersonalMemoryCommand, PersonalMemory, PersonalMemorySnapshot } from '../../contracts/personal-memory.js'
+import { inTransaction } from '../../storage/transaction.js'
+import { acceptCandidate, readCandidateState, rejectCandidate, setSuggestions } from './candidates.js'
+import { selectMemories } from './relevance.js'
 
 const columns = `id, revision, kind, body, topic, authorized_for_tutoring AS "authorizedForTutoring", expires_at AS "expiresAt",
   source_request_id AS "sourceRequestId"`

@@ -20,7 +20,7 @@ import { createTestActivity, createTestUser, removeTestActivity, removeTestUser 
 import { conversationCitations, modelChunk, readConversationTurn } from './fixtures/conversation-stream.js'
 import { memoirCourse, publishedDiscussions } from '../src/courses/catalog.js'
 import { inTransaction } from '../src/storage/transaction.js'
-import { createActivity } from '../src/activities/activities.js'
+import { createActivity } from '../src/objects/activities/activities.js'
 import type { MaterialPrompt, ModelMessage, ModelClient } from '../src/runtime/model.js'
 
 // Every user in this file talks in a conversation with this ID; each user gets their own conversation row.

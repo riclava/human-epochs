@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AgentSettings } from "../contracts/agent-settings.js";
 import type { ConversationContentDraft, ConversationProgress, ConversationSource, UserConversationTurn } from "../contracts/conversation.js";
 import { goalProgressProposalLimit } from "../contracts/learning-goal.js";
-import { reviewOutcome, reviewProposal, type ReviewOutcome, type ReviewProposal } from "../review/proposal.js";
+import { reviewOutcome, reviewProposal, type ReviewOutcome, type ReviewProposal } from "../objects/reviews/proposal.js";
 import type { ObserveRun, VerificationFailure } from "./diagnostics.js";
 import { runMaterialModel } from "./material-model.js";
 import { explanationSchema, outputProblem, revisionRequest, verifyReplyBlocks, type Problem } from "./material-verification.js";

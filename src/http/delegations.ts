@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { createDelegationService, DelegationRefusal } from '../app/delegations.js'
+import type { createDelegationService, DelegationRefusal } from '../objects/delegations/delegations.js'
 import { delegationCommandSchema, delegationLimits } from '../contracts/delegation.js'
 
 const refusals: Record<DelegationRefusal, [number, string]> = {

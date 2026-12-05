@@ -1,9 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 import type { TodayPending, TodayReview, TodayView } from "../contracts/today.js";
-import { readDueReviewInvitation } from "../review/invitations.js";
+import { readDueReviewInvitation } from "../objects/reviews/invitations.js";
 import { inTransaction } from "../storage/transaction.js";
-import { listConversations } from "./conversation/conversations.js";
-import { readLearningGoals } from "./learning-goals.js";
+import { listConversations } from "../objects/conversations/conversations.js";
+import { readLearningGoals } from "../objects/goals/goals.js";
 
 const pendingLimit = 5;
 

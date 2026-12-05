@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   delegationLimits, type Delegation, type DelegationAction, type DelegationCommand, type DelegationExecution, type DelegationState, type DelegationView,
-} from "../contracts/delegation.js";
-import { moveReviewInvitation } from "../review/invitations.js";
-import { inTransaction } from "../storage/transaction.js";
-import { restoreGoalProgress } from "./learning-goals.js";
-import { forgetPersonalMemory } from "./personal-memories.js";
+} from "../../contracts/delegation.js";
+import { moveReviewInvitation } from "../reviews/invitations.js";
+import { inTransaction } from "../../storage/transaction.js";
+import { restoreGoalProgress } from "../goals/goals.js";
+import { forgetPersonalMemory } from "../memories/memories.js";
 
 export type DelegationRefusal =
   | "conflict" | "missing" | "limit" | "invalid_proposal" | "email_unavailable" | "below_used" | "revoked" | "changed" | "not_undoable";

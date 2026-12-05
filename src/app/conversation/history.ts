@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { UserConversationTurn } from '../../contracts/conversation.js'
-import { memoryApplies } from '../memory-relevance.js'
+import { memoryApplies } from '../../objects/memories/relevance.js'
 
 export const discussionChain = `
   WITH RECURSIVE chain AS (

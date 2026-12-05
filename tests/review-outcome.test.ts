@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { intervalForOutcome, reviewOutcome } from '../src/review/proposal.js'
+import { intervalForOutcome, reviewOutcome } from '../src/objects/reviews/proposal.js'
 
 test('a review outcome needs a known result and a short note', () => {
   assert.deepEqual(reviewOutcome({ result: 'partial', note: '只说出了一半' }), { result: 'partial', note: '只说出了一半' })
@@ -17,7 +17,7 @@ test('the next interval moves the same way as the result', () => {
 })
 
 test('long review evidence keeps whole sentences around the quote', async () => {
-  const { evidencePassage, evidencePassageLimit } = await import('../src/review/proposal.js')
+  const { evidencePassage, evidencePassageLimit } = await import('../src/objects/reviews/proposal.js')
   const filler = '这是一句填充的话。'.repeat(800)
   const quote = '离心结束后等待转子完全停止再开盖。'
   const text = filler + quote + filler
