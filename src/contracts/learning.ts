@@ -27,8 +27,21 @@ export interface LearningRecord {
   topics: LearningTopic[]
 }
 
-export const learningCommandSchema = z.discriminatedUnion('operation', [
-  z.strictObject({ operation: z.literal('stop_topic'), originRequestId: z.uuid().toLowerCase() }),
-  z.strictObject({ operation: z.literal('resume_reminders') }),
+const id = z.uuid().toLowerCase()
+export const reviewCommandSchema = z.discriminatedUnion('operation', [
+  // Publishes the due review's question in the conversation the user accepted it from.
+  z.strictObject({ operation: z.literal('accept'), commandId: id, reviewInvitationId: id, conversationId: id }),
+  // Asks again in a day.
+  z.strictObject({ operation: z.literal('later'), commandId: id, reviewInvitationId: id }),
+  // Moves a waiting review, as an Agent proposal in the user's own reply suggested.
+  z.strictObject({
+    operation: z.literal('reschedule'), commandId: id, reviewInvitationId: id, afterDays: z.int().min(1).max(30),
+    proposal: z.strictObject({ requestId: id, blockId: id }),
+  }),
+  // Cancels the topic's waiting review and keeps later proposals from it unscheduled.
+  z.strictObject({ operation: z.literal('stop_topic'), commandId: id, originRequestId: id }),
+  // Turns review reminders off or on for every topic that is not stopped.
+  z.strictObject({ operation: z.literal('stop_reminders'), commandId: id }),
+  z.strictObject({ operation: z.literal('resume_reminders'), commandId: id }),
 ])
-export type LearningCommand = z.infer<typeof learningCommandSchema>
+export type ReviewCommand = z.infer<typeof reviewCommandSchema>

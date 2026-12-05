@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  delegationActionLabels, memoryKindLabels, type Delegation, type DelegationCommand, type DelegationExecution, type DelegationState,
+  delegationActionLabels, memoryKindLabels, type Delegation, type DelegationExecution, type DelegationState,
 } from '../../../src/contracts/delegation'
 import { DelegationGrantForm, PeriodFields, readPeriod } from './DelegationGrantForm'
-import { useDelegations } from './delegations-client'
-import { useLearningGoals } from './learning-goals-client'
+import { useObject, type Unsent } from './objects-client'
 import { conversationTurnHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
 
@@ -32,7 +31,7 @@ function describe({ action, target, result }: DelegationExecution) {
 }
 
 function DelegationItem({ delegation, run, onDone }: {
-  delegation: Delegation; run: (command: DelegationCommand) => Promise<string | null>; onDone: (message: string) => void
+  delegation: Delegation; run: (command: Unsent<'delegation'>) => Promise<string | null>; onDone: (message: string) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -40,7 +39,7 @@ function DelegationItem({ delegation, run, onDone }: {
   const label = delegationActionLabels[delegation.action]
   const headingId = 'delegation-' + delegation.id
 
-  async function act(command: DelegationCommand, message: string) {
+  async function act(command: Unsent<'delegation'>, message: string) {
     setBusy(true)
     setError('')
     const problem = await run(command)
@@ -52,7 +51,7 @@ function DelegationItem({ delegation, run, onDone }: {
   async function renew(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const period = readPeriod(new FormData(event.currentTarget))
-    if (await act({ operation: 'update', commandId: crypto.randomUUID(), id: delegation.id, expectedRevision: delegation.revision, ...period },
+    if (await act({ operation: 'update', id: delegation.id, expectedRevision: delegation.revision, ...period },
       `已修改「${label}」的期限和次数。`)) setEditing(false)
   }
 
@@ -73,7 +72,7 @@ function DelegationItem({ delegation, run, onDone }: {
       <div className="goal-actions">
         <button type="button" onClick={() => setEditing(true)} aria-label={`修改 ${label} 的期限和次数`}>修改期限和次数</button>
         <button type="button" disabled={busy} aria-label={`撤销授权：${label}`}
-          onClick={() => void act({ operation: 'revoke', commandId: crypto.randomUUID(), id: delegation.id }, `已撤销「${label}」。之后 Agent 会重新逐项询问。`)}>
+          onClick={() => void act({ operation: 'revoke', id: delegation.id }, `已撤销「${label}」。之后 Agent 会重新逐项询问。`)}>
           撤销授权</button>
       </div>
     </>}
@@ -81,7 +80,7 @@ function DelegationItem({ delegation, run, onDone }: {
 }
 
 function ExecutionItem({ execution, run, onDone }: {
-  execution: DelegationExecution; run: (command: DelegationCommand) => Promise<string | null>; onDone: (message: string) => void
+  execution: DelegationExecution; run: (command: Unsent<'delegation'>) => Promise<string | null>; onDone: (message: string) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -89,7 +88,7 @@ function ExecutionItem({ execution, run, onDone }: {
   async function undo() {
     setBusy(true)
     setError('')
-    const problem = await run({ operation: 'undo', commandId: crypto.randomUUID(), action: execution.action, operationId: execution.operationId })
+    const problem = await run({ operation: 'undo', action: execution.action, operationId: execution.operationId })
     setBusy(false)
     if (problem) setError(problem)
     else onDone('已撤销这次代办。')
@@ -107,8 +106,8 @@ function ExecutionItem({ execution, run, onDone }: {
 }
 
 export function DelegationsView({ userId, onUnauthorized, heading }: WorkspacePageProps) {
-  const { view, loadError, reload, run } = useDelegations(userId, onUnauthorized)
-  const { goals } = useLearningGoals(userId, onUnauthorized)
+  const { view, loadError, reload, run } = useObject('delegation', userId, onUnauthorized)
+  const goals = useObject('goal', userId, onUnauthorized).view?.goals ?? null
   const [status, setStatus] = useState('')
 
   return <div className="settings-content">

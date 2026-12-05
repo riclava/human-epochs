@@ -58,10 +58,10 @@ test('a progress grant updates the goal within its period and count, and each up
   const grantCommand = { operation: 'grant', commandId: randomUUID(), grant: { action: 'goal_progress', goalId, ...period }, proposal }
   const granted = await run(grantCommand)
   assert.equal(granted.statusCode, 200, granted.payload)
-  const [delegation] = granted.json<DelegationView>().delegations
+  const [delegation] = granted.json<{ view: DelegationView }>().view.delegations
   assert.deepEqual([delegation!.action, delegation!.goal, delegation!.state, delegation!.uses, delegation!.proposalBlockId],
     ['goal_progress', { id: goalId, title: '看懂天气图' }, 'active', 0, offer.id])
-  assert.equal((await run(grantCommand)).json<DelegationView>().delegations.length, 1, 'a replayed grant changes nothing')
+  assert.equal((await run(grantCommand)).json<{ view: DelegationView }>().view.delegations.length, 1, 'a replayed grant changes nothing')
   assert.equal((await run({ ...grantCommand, grant: { ...grantCommand.grant, maxUses: 3 } })).statusCode, 409, 'a command ID is not reused')
   assert.equal((await run({ ...grantCommand, commandId: randomUUID() })).statusCode, 409, 'one grant per proposal')
   const bob = await login(server, 'bob@example.test')
@@ -105,14 +105,14 @@ test('a progress grant updates the goal within its period and count, and each up
   const { id, revision } = current.delegations[0]!
   assert.equal((await run({ operation: 'update', id, expectedRevision: revision, days: 1, maxUses: 1 })).json().reason, 'below_used')
   assert.equal((await run({ operation: 'update', id, expectedRevision: revision + 5, days: 1, maxUses: 5 })).statusCode, 409)
-  assert.equal((await run({ operation: 'update', id, expectedRevision: revision, days: 1, maxUses: 5 })).json<DelegationView>().delegations[0]!.state, 'active')
+  assert.equal((await run({ operation: 'update', id, expectedRevision: revision, days: 1, maxUses: 5 })).json<{ view: DelegationView }>().view.delegations[0]!.state, 'active')
   await pool.query(`UPDATE delegations SET expires_at = now() - interval '1 minute' WHERE user_id = $1`, [user.id])
   assert.equal((await view()).delegations[0]!.state, 'expired')
   await send('我会看高压脊了', fenced('goal_progress', { progress: '我会看高压脊' }))
   assert.equal(await progress(), '我自己改过', 'an expired grant does nothing')
 
   await pool.query(`UPDATE delegations SET expires_at = now() + interval '1 day' WHERE user_id = $1`, [user.id])
-  assert.equal((await run({ operation: 'revoke', id })).json<DelegationView>().delegations[0]!.state, 'revoked')
+  assert.equal((await run({ operation: 'revoke', id })).json<{ view: DelegationView }>().view.delegations[0]!.state, 'revoked')
   assert.equal((await run({ operation: 'revoke', id })).statusCode, 200, 'revoking twice changes nothing')
   assert.equal((await run({ operation: 'update', id, expectedRevision: revision + 2, days: 1, maxUses: 5 })).json().reason, 'revoked')
   await send('我会看低压槽了', fenced('goal_progress', { progress: '我会看低压槽' }))
@@ -176,13 +176,15 @@ test('reviews move by confirmation or under a grant, due reviews are mailed once
   assert.ok(move?.kind === 'review_schedule_proposal')
   const [review] = (await pool.query<{ id: string }>('SELECT id FROM review_invitations WHERE user_id = $1', [user.id])).rows
   assert.deepEqual([move.reviewInvitationId, move.topic], [review!.id, '冷锋过境'])
-  const confirm = (afterDays: number) => server.inject({ method: 'POST', url: '/api/conversation/review-invitations', headers: { cookie }, payload: {
-    conversationId, commandId: randomUUID(), reviewInvitationId: review!.id, action: 'reschedule', afterDays,
+  const confirm = (afterDays: number) => server.inject({ method: 'POST', url: '/api/reviews/commands', headers: { cookie }, payload: {
+    commandId: randomUUID(), reviewInvitationId: review!.id, operation: 'reschedule', afterDays,
     proposal: { requestId: asked.requestId, blockId: move.id } } })
   assert.equal((await confirm(9)).statusCode, 404, 'only what the proposal said')
   const confirmed = await confirm(5)
   assert.equal(confirmed.statusCode, 200, confirmed.payload)
-  assert.deepEqual(confirmed.json<ConversationSnapshot>().proposalOutcomes, { [move.id]: 'accepted' })
+  assert.deepEqual(confirmed.json().result, { proposalBlockId: move.id })
+  assert.deepEqual((await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>().proposalOutcomes,
+    { [move.id]: 'accepted' })
   assert.equal(await dueAt(), time + 5 * day)
 
   // Under a grant the next move happens with the reply, and undoing it restores the confirmed date.
@@ -199,7 +201,7 @@ test('reviews move by confirmation or under a grant, due reviews are mailed once
   const mailGrant = { operation: 'grant', grant: { action: 'email_review_reminder', days: 30, maxUses: 5 } }
   assert.equal((await run(mailGrant)).json().reason, 'email_unavailable', 'only a confirmed address')
   await pool.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [user.id])
-  assert.equal((await run(mailGrant)).json<DelegationView>().delegations.find(item => item.action === 'email_review_reminder')!.email, user.email)
+  assert.equal((await run(mailGrant)).json<{ view: DelegationView }>().view.delegations.find(item => item.action === 'email_review_reminder')!.email, user.email)
   assert.equal(await processNextDelegatedReminder(pool, mail, now), false, 'nothing is due yet')
   time += 6 * day
   assert.equal(await processNextDelegatedReminder(pool, mail, now), true)
@@ -211,7 +213,7 @@ test('reviews move by confirmation or under a grant, due reviews are mailed once
   assert.equal((await run({ operation: 'undo', action: 'email_review_reminder', operationId: mailed.operationId })).json().reason, 'not_undoable')
 
   // Stated facts are saved at once under a grant; wishes and inferences still wait for the user.
-  await server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie },
+  await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie },
     payload: { operation: 'set_suggestions', commandId: randomUUID(), enabled: true } })
   assert.equal((await run({ operation: 'grant', grant: { action: 'save_memory', memoryKinds: ['statement'], days: 30, maxUses: 5 } })).statusCode, 200)
   await send('我在气象站做志愿者，想学会自己判断天气。')

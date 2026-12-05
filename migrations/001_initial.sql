@@ -29,6 +29,27 @@ CREATE TABLE agent_settings (
   connection jsonb CHECK (jsonb_typeof(connection) = 'object')
 );
 
+-- Every command a user sent, whatever object it changed. Commands of one user run one at a time. A command ID that
+-- comes again with the same content answers with what it produced then; with other content it is refused. Receipts
+-- outlive the objects they changed, so a late replay after a delete is still recognised.
+CREATE TABLE command_receipts (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  command_id uuid NOT NULL,
+  object_type text NOT NULL CHECK (object_type IN ('conversation', 'material', 'memory', 'goal', 'review', 'delegation', 'activity')),
+  -- The object the command acted on, when it names one.
+  object_id uuid,
+  fingerprint text NOT NULL CHECK (length(fingerprint) = 64),
+  -- What the command produced that a replay must answer with: a claimed hint, a published review question, or the
+  -- Agent proposal it carried out.
+  result jsonb CHECK (result IS NULL OR jsonb_typeof(result) = 'object'),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (user_id, command_id)
+);
+
+CREATE INDEX command_receipts_by_object ON command_receipts (user_id, object_type, object_id);
+CREATE INDEX command_receipts_by_proposal ON command_receipts (user_id, (result->>'proposalBlockId'))
+  WHERE result ? 'proposalBlockId';
+
 CREATE TABLE activities (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -42,18 +63,6 @@ CREATE TABLE activities (
 );
 
 CREATE INDEX activities_by_user ON activities (user_id);
-
-CREATE TABLE activity_hint_receipts (
-  user_id uuid NOT NULL,
-  command_id uuid NOT NULL,
-  activity_id uuid NOT NULL,
-  expected_revision integer NOT NULL CHECK (expected_revision > 0),
-  course_version text NOT NULL REFERENCES course_versions(version),
-  hint_text text NOT NULL,
-  PRIMARY KEY (user_id, command_id),
-  UNIQUE (activity_id, expected_revision),
-  FOREIGN KEY (user_id, activity_id) REFERENCES activities(user_id, id) ON DELETE CASCADE
-);
 
 CREATE TABLE activity_conversation_turns (
   position bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -92,13 +101,6 @@ CREATE TABLE deleted_conversations (
   id uuid NOT NULL,
   deleted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (user_id, id)
-);
-
-CREATE TABLE conversation_command_receipts (
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  command_id uuid NOT NULL,
-  command_fingerprint text NOT NULL CHECK (length(command_fingerprint) = 64),
-  PRIMARY KEY (user_id, command_id)
 );
 
 CREATE TABLE conversation_turns (
@@ -176,18 +178,6 @@ CREATE TABLE review_invitations (
 CREATE UNIQUE INDEX one_pending_review_invitation ON review_invitations (user_id)
   WHERE question_request_id IS NULL AND NOT cancelled;
 
-CREATE TABLE review_invitation_command_receipts (
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  command_id uuid NOT NULL,
-  review_invitation_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('accept', 'later', 'stop', 'reschedule')),
-  question_request_id uuid,
-  -- A reschedule the user confirmed from an Agent proposal, so every device shows that proposal as done.
-  proposal_block_id uuid,
-  CHECK ((action = 'reschedule') = (proposal_block_id IS NOT NULL)),
-  PRIMARY KEY (user_id, command_id)
-);
-
 -- One row per answered review question: how well the user recalled it, and why the model judged so.
 CREATE TABLE review_attempts (
   user_id uuid NOT NULL,
@@ -235,13 +225,6 @@ CREATE TABLE personal_memories (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (user_id, id),
   FOREIGN KEY (user_id, source_request_id) REFERENCES conversation_turns(user_id, request_id)
-);
-
-CREATE TABLE personal_memory_command_receipts (
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  command_id uuid NOT NULL,
-  command_fingerprint text NOT NULL CHECK (length(command_fingerprint) = 64),
-  PRIMARY KEY (user_id, command_id)
 );
 
 CREATE TABLE personal_memory_extractions (
@@ -331,13 +314,6 @@ CREATE INDEX conversations_by_goal ON conversations (user_id, goal_id) WHERE goa
 
 CREATE UNIQUE INDEX learning_goals_by_proposal ON learning_goals (user_id, proposal_block_id) WHERE proposal_block_id IS NOT NULL;
 
-CREATE TABLE learning_goal_command_receipts (
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  command_id uuid NOT NULL,
-  command_fingerprint text NOT NULL CHECK (length(command_fingerprint) = 64),
-  PRIMARY KEY (user_id, command_id)
-);
-
 -- Single-use links sent by email. Only a digest of the token is stored. A verification link names the address it
 -- verifies, so it stops working if the address changes.
 CREATE TABLE email_tokens (
@@ -399,13 +375,6 @@ CREATE TABLE delegations (
 );
 
 CREATE UNIQUE INDEX delegations_by_proposal ON delegations (user_id, proposal_block_id) WHERE proposal_block_id IS NOT NULL;
-
-CREATE TABLE delegation_command_receipts (
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  command_id uuid NOT NULL,
-  command_fingerprint text NOT NULL CHECK (length(command_fingerprint) = 64),
-  PRIMARY KEY (user_id, command_id)
-);
 
 -- One thing the Agent did under a grant. The operation ID is what prompted it (a reply block, a memory proposal or a
 -- due review), so the same prompt never acts twice. `detail` keeps what undoing needs and names the object touched.

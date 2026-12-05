@@ -78,7 +78,7 @@ test('a web page becomes a material that keeps where it came from, and can be di
   const other = await login(server, 'bob@example.test')
   assert.notEqual((await read(`${testWebPageOrigin}/rules`, other)).json<{ material: MaterialItem }>().material.id, material.id,
     'each user has their own copy')
-  await server.inject({ method: 'POST', url: '/api/materials/commands', headers: { cookie }, payload: { operation: 'delete', materialId: material.id } })
+  await server.inject({ method: 'POST', url: '/api/materials/commands', headers: { cookie }, payload: { operation: 'delete', commandId: randomUUID(), materialId: material.id } })
   const { rows: [removed] } = await pool.query('SELECT source_url, fetched_at FROM materials WHERE id = $1 AND user_id = $2', [material.id, user.id])
   assert.deepEqual(removed, { source_url: null, fetched_at: null }, 'deleting forgets the address too')
   const view = (await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>()

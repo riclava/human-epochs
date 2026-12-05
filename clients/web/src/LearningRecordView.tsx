@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { LearningCommand, LearningRecord, LearningTopic, ReviewResult } from '../../../src/contracts/learning'
-import { HttpError, request } from './api'
+import { useState } from 'react'
+import type { LearningTopic, ReviewResult } from '../../../src/contracts/learning'
+import { useObject, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
-import { useLearningGoals } from './learning-goals-client'
 
 const resultLabels: Record<ReviewResult, string> = { recalled: '独立答出', partial: '部分答出', forgotten: '没想起来' }
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
@@ -36,49 +35,22 @@ function TopicCard({ topic, busy, onStop }: { topic: LearningTopic; busy: boolea
 }
 
 export function LearningRecordView({ userId, onUnauthorized, heading }: WorkspacePageProps) {
-  const [record, setRecord] = useState<LearningRecord | null>(null)
-  const [loadError, setLoadError] = useState(false)
+  const { view: record, loadError, reload: load, send } = useObject('review', userId, onUnauthorized)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [failure, setFailure] = useState('')
   // '' shows every topic, 'none' those outside any goal, otherwise one goal's topics.
   const [goalFilter, setGoalFilter] = useState('')
-  const { goals } = useLearningGoals(userId, onUnauthorized)
+  const goals = useObject('goal', userId, onUnauthorized).view?.goals
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const response = await request('/learning-record', { headers: { 'X-User-Id': userId }, signal })
-      setRecord(await response.json())
-      setLoadError(false)
-    } catch (error) {
-      if (signal?.aborted) return
-      if (error instanceof HttpError && error.status === 401) onUnauthorized()
-      else setLoadError(true)
-    }
-  }, [userId, onUnauthorized])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void load(controller.signal)
-    return () => controller.abort()
-  }, [load])
-
-  async function run(command: LearningCommand, done: string) {
+  async function run(command: Unsent<'review'>, done: string) {
     setBusy(true)
     setFailure('')
-    try {
-      const response = await request('/learning-record/commands', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': userId }, body: JSON.stringify(command),
-      })
-      setRecord(await response.json())
-      setStatus(done)
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 401) onUnauthorized()
-      else if (error instanceof HttpError && error.status === 404) { setFailure('这个主题已不存在。学习记录已刷新。'); void load() }
-      else setFailure('暂时无法完成操作。请检查网络后重试。')
-    } finally {
-      setBusy(false)
-    }
+    const outcome = await send(command)
+    setBusy(false)
+    if (outcome.ok) setStatus(done)
+    else if (outcome.reason === 'missing') setFailure('这个主题已不存在。学习记录已刷新。')
+    else if (outcome.reason !== 'signed_out') setFailure(outcome.problem)
   }
 
   const shown = (record?.topics ?? []).filter(topic => !goalFilter || (goalFilter === 'none' ? !topic.goalId : topic.goalId === goalFilter))
@@ -91,7 +63,7 @@ export function LearningRecordView({ userId, onUnauthorized, heading }: Workspac
     {failure && <p role="alert" className="form-error">{failure}</p>}
     {loadError && <div className="notice notice-error">
       <p role="alert">暂时无法读取学习记录。请检查网络连接后重试。</p>
-      <button type="button" onClick={() => { setLoadError(false); void load() }}>重新读取</button>
+      <button type="button" onClick={() => void load()}>重新读取</button>
     </div>}
     {record && !record.remindersEnabled && <div className="notice learning-reminders-off">
       <p>你已停止所有复习提醒，到期的复习不会出现在对话里。</p>

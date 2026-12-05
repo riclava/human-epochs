@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  activeLearningGoalLimit, goalNoteLimit, goalTitleLimit, type LearningGoal, type LearningGoalCommand,
+  activeLearningGoalLimit, goalNoteLimit, goalTitleLimit, type LearningGoal,
 } from '../../../src/contracts/learning-goal'
-import { useLearningGoals } from './learning-goals-client'
+import { useObject, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
 
@@ -59,7 +59,7 @@ function GoalActivity({ goal }: { goal: LearningGoal }) {
 }
 
 function GoalItem({ goal, busy, run, onDelete, onMoved }: {
-  goal: LearningGoal; busy: boolean; run: (command: LearningGoalCommand) => Promise<string | null>; onDelete: (goal: LearningGoal) => void
+  goal: LearningGoal; busy: boolean; run: (command: Unsent<'goal'>) => Promise<string | null>; onDelete: (goal: LearningGoal) => void
   // A status change moves the goal to another group, so focus goes somewhere that stays.
   onMoved: (message: string) => void
 }) {
@@ -67,7 +67,7 @@ function GoalItem({ goal, busy, run, onDelete, onMoved }: {
   const [error, setError] = useState('')
   const editButton = useRef<HTMLButtonElement>(null)
   const update = (fields: Fields, status: Status) =>
-    run({ operation: 'update', commandId: crypto.randomUUID(), id: goal.id, expectedRevision: goal.revision,
+    run({ operation: 'update', id: goal.id, expectedRevision: goal.revision,
       title: fields.title, motivation: fields.motivation, progress: fields.progress, status })
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -110,7 +110,8 @@ function GoalItem({ goal, busy, run, onDelete, onMoved }: {
 }
 
 export function LearningGoalsView({ userId, onUnauthorized, heading }: WorkspacePageProps) {
-  const { goals, loadError, reload, run } = useLearningGoals(userId, onUnauthorized)
+  const { view, loadError, reload, run } = useObject('goal', userId, onUnauthorized)
+  const goals = view?.goals ?? null
   const [busy, setBusy] = useState(false)
   const [addError, setAddError] = useState('')
   const [deleting, setDeleting] = useState<LearningGoal | null>(null)
@@ -120,7 +121,7 @@ export function LearningGoalsView({ userId, onUnauthorized, heading }: Workspace
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (deleting) dialog.current?.showModal() }, [deleting])
 
-  const guarded = async (command: LearningGoalCommand) => {
+  const guarded = async (command: Unsent<'goal'>) => {
     setBusy(true)
     try {
       return await run(command)
@@ -132,14 +133,14 @@ export function LearningGoalsView({ userId, onUnauthorized, heading }: Workspace
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    const problem = await guarded({ operation: 'create', commandId: crypto.randomUUID(), ...read(event), status: 'active' })
+    const problem = await guarded({ operation: 'create', ...read(event), status: 'active' })
     setAddError(problem ?? '')
     if (!problem) form.reset()
   }
 
   async function remove() {
     if (!deleting) return
-    const problem = await guarded({ operation: 'delete', commandId: crypto.randomUUID(), id: deleting.id, expectedRevision: deleting.revision })
+    const problem = await guarded({ operation: 'delete', id: deleting.id, expectedRevision: deleting.revision })
     setDeleteError(problem ?? '')
     if (problem) return
     setAnnouncement(`已删除「${deleting.title}」。`)

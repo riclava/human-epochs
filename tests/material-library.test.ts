@@ -34,7 +34,7 @@ test('a material is stored once, chosen again in another conversation, and delet
   const turnOf = async (response: Awaited<ReturnType<typeof send>>) => readConversationTurn(response.payload, String(response.headers['content-type']))
   const library = async (asCookie = cookie) => (await server.inject({ url: '/api/materials', headers: { cookie: asCookie } })).json<MaterialLibrary>()
   const command = (payload: object, asCookie = cookie) =>
-    server.inject({ method: 'POST', url: '/api/materials/commands', headers: { cookie: asCookie }, payload })
+    server.inject({ method: 'POST', url: '/api/materials/commands', headers: { cookie: asCookie }, payload: { commandId: randomUUID(), ...payload } })
 
   const first = randomUUID()
   const second = randomUUID()
@@ -61,8 +61,8 @@ test('a material is stored once, chosen again in another conversation, and delet
 
   const removed = await command({ operation: 'delete', materialId: material!.id })
   assert.equal(removed.statusCode, 200, removed.payload)
-  assert.deepEqual(removed.json(), { materials: [] })
-  assert.deepEqual((await command({ operation: 'delete', materialId: material!.id })).json(), { materials: [] }, 'deleting again changes nothing')
+  assert.deepEqual(removed.json(), { view: { materials: [] }, result: null })
+  assert.deepEqual((await command({ operation: 'delete', materialId: material!.id })).json().view, { materials: [] }, 'deleting again changes nothing')
   const stored = await pool.query(`SELECT text, label, deleted_at IS NOT NULL AS deleted FROM materials WHERE user_id = $1`, [user.id])
   assert.deepEqual(stored.rows, [{ text: null, label: '', deleted: true }])
   const snapshots = await pool.query(`SELECT material_context::text AS context FROM conversation_turns WHERE user_id = $1`, [user.id])
@@ -75,7 +75,7 @@ test('a material is stored once, chosen again in another conversation, and delet
   assert.ok(turn.replyBlocks!.every(block => block.kind === 'unavailable'), 'replies written from the material are cleared')
   assert.equal(turn.messageText, '什么时候可以开盖？', 'the user\'s own message stays')
   assert.equal((await pool.query('SELECT 1 FROM review_invitations WHERE user_id = $1', [user.id])).rowCount, 0)
-  assert.deepEqual((await server.inject({ url: '/api/learning-record', headers: { cookie } })).json<LearningRecord>().topics, [])
+  assert.deepEqual((await server.inject({ url: '/api/reviews', headers: { cookie } })).json<LearningRecord>().topics, [])
   assert.equal((await send(third, { parentRequestId: chosen.requestId })).statusCode, 400, 'a discussion with only deleted sources cannot continue')
   assert.equal((await send(randomUUID(), { materialIds: [material!.id] })).statusCode, 400, 'a deleted material cannot be chosen')
 

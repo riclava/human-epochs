@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { materialTextLimit } from "../../contracts/conversation.js";
-import type { MaterialItem, MaterialLibrary } from "../../contracts/material.js";
-import { inTransaction } from "../../storage/transaction.js";
+import { materialCommandSchema, type MaterialItem, type MaterialLibrary } from "../../contracts/material.js";
 import { fingerprintOf, materialSourceId } from "../../app/conversation/materials.js";
 import { createRateLimit } from "../../app/rate-limit.js";
+import { retireReplies } from "../conversations/conversations.js";
+import type { ObjectDefinition } from "../definition.js";
 import { checkWebAddress, fetchWebPage, WebPageError } from "./web-page-fetch.js";
 import { pageText } from "./web-page-text.js";
 
@@ -40,12 +41,9 @@ async function deleteMaterial(db: PoolClient, userId: string, materialId: string
   if (!material) return false;
   if (material.deleted) return true;
   const params = [userId, materialSourceId(materialId)];
-  await db.query(`
-    UPDATE conversation_turns t SET reply_blocks = (
-      SELECT jsonb_agg(jsonb_build_object('kind', 'unavailable', 'id', block->>'id') ORDER BY position)
-      FROM jsonb_array_elements(t.reply_blocks) WITH ORDINALITY AS b(block, position)
-    ) WHERE user_id = $1 AND ${readsMaterial} AND reply_blocks IS NOT NULL
-  `, params);
+  const { rows: readers } = await db.query<{ requestId: string }>(
+    `SELECT request_id AS "requestId" FROM conversation_turns WHERE user_id = $1 AND ${readsMaterial}`, params);
+  await retireReplies(db, userId, readers.map(row => row.requestId));
   await db.query(`
     UPDATE conversation_turns t SET material_context = jsonb_set(material_context, '{sources}', (
       SELECT jsonb_agg(CASE WHEN source->>'id' = $2
@@ -61,6 +59,17 @@ async function deleteMaterial(db: PoolClient, userId: string, materialId: string
   `, [userId, materialId]);
   return true;
 }
+
+export const materialObject: ObjectDefinition<"material", "missing"> = {
+  type: "material",
+  schema: materialCommandSchema,
+  invalid: "请刷新材料列表后再试。",
+  refusals: { missing: [404, "找不到这份材料。请刷新材料列表。"] },
+  read: (db, userId) => readMaterialLibrary(db, userId),
+  async execute(db, userId, command) {
+    return await deleteMaterial(db, userId, command.materialId) ? { objectId: command.materialId, result: null } : "missing";
+  },
+};
 
 // A page whose text is already in the library returns that material instead of a copy.
 async function storeWebPage(pool: Pool, userId: string, page: { url: string; title: string; text: string }) {
@@ -80,25 +89,20 @@ export interface WebPageSettings {
   allowedOrigins?: readonly string[];
 }
 
-export function createMaterialLibrary(pool: Pool, { allowedOrigins = [] }: WebPageSettings = {}) {
+// Reading a web page fetches over the network, so it runs outside any transaction and is not a receipt command:
+// the same text always lands on the same material.
+export function createWebPageImport(pool: Pool, { allowedOrigins = [] }: WebPageSettings = {}) {
   // Each fetch is a request this server makes for the user, so one person cannot use it as a crawler.
   const fetches = createRateLimit({ limit: 30, windowMs: 60 * 60 * 1000 });
-  return {
-    // Reads a web page into the library. Fails with a WebPageError saying why the page could not be used.
-    async importWebPage(userId: string, address: string) {
-      // An address that could never be read does not count against the hourly limit.
-      checkWebAddress(address, allowedOrigins);
-      if (!fetches.take(userId)) throw new WebPageError("rate_limited");
-      const fetched = await fetchWebPage(address, allowedOrigins);
-      const page = pageText(fetched);
-      if (!page) throw new WebPageError("no_text");
-      if (page.text.length > materialTextLimit) throw new WebPageError("too_long", page.text.length);
-      return storeWebPage(pool, userId, { url: fetched.url, ...page });
-    },
-    read: (userId: string) => readMaterialLibrary(pool, userId),
-    delete: (userId: string, materialId: string) => inTransaction(pool, async db => {
-      await db.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
-      return await deleteMaterial(db, userId, materialId) ? readMaterialLibrary(db, userId) : null;
-    }),
+  // Fails with a WebPageError saying why the page could not be used.
+  return async function importWebPage(userId: string, address: string) {
+    // An address that could never be read does not count against the hourly limit.
+    checkWebAddress(address, allowedOrigins);
+    if (!fetches.take(userId)) throw new WebPageError("rate_limited");
+    const fetched = await fetchWebPage(address, allowedOrigins);
+    const page = pageText(fetched);
+    if (!page) throw new WebPageError("no_text");
+    if (page.text.length > materialTextLimit) throw new WebPageError("too_long", page.text.length);
+    return storeWebPage(pool, userId, { url: fetched.url, ...page });
   };
 }

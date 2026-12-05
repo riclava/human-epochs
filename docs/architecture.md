@@ -28,7 +28,7 @@ Human Epochs 支持多设备、多用户共用服务，身份归属、请求代�
 | 核心层 | 执行内核依赖模型与工具接口，使用应用层传入的授权快照。学习领域通过课程接口读取题面和提示。活动模块维护活动修订、已领提示和收据，复习领域负责复习状态和排期。 |
 | 基础设施层 | 模型适配器实现内核定义的模型接口。PostgreSQL 数据访问由相应数据所有者调用。`src/app/server.ts` 启动服务，`src/app/create-app.ts` 装配应用服务与 HTTP 接入，测试使用同一装配入口注入固定模型。 |
 
-`src/contracts` 提供跨端共享的请求和响应。`activity.ts` 定义活动视图和提示领取契约，`course-content.ts` 定义课程内容结构。下图的箭头表示运行时调用。内核通过注入的 `ModelClient` 调用模型，代码依赖由模型适配器指向内核定义的接口。开始活动和领取提示通过活动协调进入领域命令。
+`src/contracts` 提供跨端共享的请求和响应。`objects.ts` 定义七类学习对象的路径、视图、命令和答复，`activity.ts` 定义活动视图和活动命令，`course-content.ts` 定义课程内容结构。下图的箭头表示运行时调用。内核通过注入的 `ModelClient` 调用模型，代码依赖由模型适配器指向内核定义的接口。开始活动和领取提示通过活动协调进入领域命令。
 
 ```mermaid
 flowchart TB
@@ -76,21 +76,22 @@ flowchart TB
 | 应用 | 登录会话 · `src/app/auth.ts` | 核对凭据、创建与结束登录会话，并据此取得用户身份。 | `users` 中的账号与 `sessions.user_id` 关联的登录会话。 |
 | 应用 | 账号 · `src/app/accounts.ts`、`src/http/accounts.ts` | 注册账号并创建首个登录会话，处理改名字、改密码和删除账号。 | 写入 `users`；删除账号时清除该用户拥有的全部数据。 |
 | 应用 | 运行设置 · `src/app/agent-settings.ts`、`src/http/agent-settings.ts` | 读取已保存设置，为管理员校验并提交更新。 | `agent_settings` 中的全局参数 `settings`、模型连接 `connection` 和修订号 `revision`。 |
-| 应用 | 对话应用服务 · `src/app/conversation/service.ts`、`src/app/conversation/turns.ts` | `prepareTurn` 收件并领取尝试，随后运行内核、转发正文片段并发布结果。`readSnapshot` 返回一个对话的快照，`listConversations` 按最近使用列出对话。收件和回复发布规则集中在对话记录模块。 | `conversations` 中的对话标题与最近使用时间，`deleted_conversations` 中已删除的对话 ID，`conversation_command_receipts` 中重命名和删除的收据，`conversation_turns` 中所属对话、原消息、材料讨论分支与快照、回复、引文、状态、尝试序号与领取期限。 |
+| 应用 | 对话应用服务 · `src/app/conversation/service.ts`、`src/app/conversation/turns.ts` | `prepareTurn` 收件并领取尝试，随后运行内核、转发正文片段并发布结果。`readSnapshot` 返回一个对话的快照，`listConversations` 按最近使用列出对话。收件和回复发布规则集中在对话记录模块。 | `conversations` 中的对话标题与最近使用时间，`deleted_conversations` 中已删除的对话 ID，`conversation_turns` 中所属对话、原消息、材料讨论分支与快照、回复、引文、状态、尝试序号与领取期限。 |
 | 应用 | 教学上下文 · `src/app/conversation/context.ts` | `loadContext` 按身份和讨论分支读取历史及可用来源，并选择普通对话或材料讲解。 | 每次尝试读取的对话与材料快照。 |
 | 应用 | 对话摘要 | 按对话范围生成可重建摘要。教学上下文按覆盖边界与来源有效性读取。 | `conversation_summaries` 中的覆盖范围、结构化摘要与来源，及后台任务收据。 |
-| 应用 | 记忆提取 · `src/app/memory-extraction.ts` | 后台任务从本人开启提议后的已发布消息生成候选，逐字核对依据并按来源去重。 | `personal_memory_extractions` 中的任务领取、尝试序号和领取时的记忆修订。 |
-| 应用 | 活动协调 · `src/app/activities` | 核对已完成的材料讨论并接续活动，处理活动内问答并调用活动命令。 | `discussion_activities` 关联和 `activity_conversation_turns`。 |
+| 应用 | 记忆提取 · `src/objects/memories/extraction.ts` | 后台任务从本人开启提议后的已发布消息生成候选，逐字核对依据并按来源去重。 | `personal_memory_extractions` 中的任务领取、尝试序号和领取时的记忆修订。 |
+| 应用 | 活动协调 · `src/objects/activities/discussion.ts`、`src/objects/activities/conversation.ts` | 核对已完成的材料讨论并接续活动，处理活动内问答；索取提示时走活动的 `request_hint` 命令和同一份收据。 | `discussion_activities` 关联和 `activity_conversation_turns`。 |
 | 核心 | 执行内核 · `src/runtime/run-turn.ts`、`src/runtime/model-loop.ts` | `runTurn` 根据授权上下文执行一次请求尝试，`runModelLoop` 调用注入的模型、调度可用工具，并把配对后的结果交给模型。模型接口位于 `src/runtime/model.ts`。 | 本次尝试的模型消息、工具调用 ID、剩余预算和运行结果。 |
 | 核心 | 模型历史 · `src/runtime/model-history.ts` | 按序列化大小保留最近的完整轮次，供普通问答与材料讲解使用。 | 本次请求发送给模型的历史消息。 |
 | 核心 | 材料讲解 · `src/runtime/material-model.ts`、`src/runtime/material-discussion.ts` | 组装原文或来源目录，按需注册原文读取工具，核验回复、引文以及事件块和关系图的结构。 | 本次尝试的来源目录和引文校验范围。 |
 | 核心 | 原文读取工具 · `src/runtime/tools/read-source.ts` | 声明 `read_source` 的参数结构和返回字段，从材料快照读取获准的原文并记录已返回的来源。 | 本次尝试获准读取和实际读取的原文。 |
 | 核心 | 课程与材料 · `src/courses` | 提供讨论问题、导读、来源与提示。 | 课程定义与 `course_versions`。 |
-| 核心 | 活动领域 · `src/activities` | 通过 `createActivity` 和 `requestHint` 受理显式命令，`getActivity` 提供当前视图。 | `activities` 中的归属、标题、课程版本、演示去重键和修订，以及已领提示和提示收据。 |
-| 核心 | 复习领域 · `src/review` | 校验模型建议，维护邀请、到期时间和提醒偏好。 | 邀请、来源依赖、提醒偏好和操作收据。作答和反馈留在对话记录。 |
-| 应用 | 学习目标 · `src/app/learning-goals.ts`、`src/http/learning-goals.ts` | 受理目标的创建、修改和删除，核对提议来源，向在线对话提供进行中的目标。 | `learning_goals` 中的目标及来源提议，`learning_goal_command_receipts` 中的操作收据。 |
-| 应用 | 代办授权 · `src/app/delegations.ts`、`src/app/delegated-actions.ts`、`src/http/delegations.ts` | 受理授权的授予、续期、撤销和单次撤销，核对提议来源；在回复发布、记忆提议写入和后台提醒时按授权代为执行，写入交给目标、复习和个人记忆各自的入口。 | `delegations` 中的动作、对象、期限、次数和撤销时间，`delegation_executions` 中按操作 ID 去重的执行记录与撤销所需信息，`delegation_command_receipts` 中的操作收据。 |
-| 核心 | 个人记忆 · `src/app/personal-memories.ts`、`src/app/memory-candidates.ts` | `remember`、`correct`、`forget` 处理显式命令，`accept_candidate`、`reject_candidate`、`set_suggestions` 处理记忆提议，`recallPersonalMemories` 返回当前用途可读的记录。 | `personal_memories` 中的个人记录及其来源、用途授权，`personal_memory_candidates` 中待确认的提议与去重指纹，以及操作收据。 |
+| 核心 | 活动领域 · `src/objects/activities/activities.ts` | `activityObject` 受理 `request_hint` 和 `start` 命令，`listActivities` 列出活动，`getActivity` 提供单项活动的当前视图。 | `activities` 中的归属、标题、课程版本、演示去重键、修订和已领提示。 |
+| 核心 | 复习领域 · `src/objects/reviews` | 校验模型建议，维护邀请、到期时间和提醒偏好；`reviewObject` 受理接受、稍后、改期、停止主题和提醒开关。 | 邀请、来源依赖、作答结果和提醒偏好。作答和反馈留在对话记录。 |
+| 应用 | 学习目标 · `src/objects/goals/goals.ts` | 受理目标的创建、修改和删除，核对提议来源，向在线对话提供进行中的目标。 | `learning_goals` 中的目标及来源提议。 |
+| 应用 | 代办授权 · `src/objects/delegations/delegations.ts`、`src/objects/delegations/actions.ts` | 受理授权的授予、续期、撤销和单次撤销，核对提议来源；在回复发布、记忆提议写入和后台提醒时按授权代为执行，写入交给目标、复习和个人记忆各自的入口。 | `delegations` 中的动作、对象、期限、次数和撤销时间，`delegation_executions` 中按操作 ID 去重的执行记录与撤销所需信息。 |
+| 核心 | 个人记忆 · `src/objects/memories/memories.ts`、`src/objects/memories/candidates.ts` | `remember`、`correct`、`forget` 处理显式命令，`accept_candidate`、`reject_candidate`、`set_suggestions` 处理记忆提议，`recallPersonalMemories` 返回当前用途可读的记录。 | `personal_memories` 中的个人记录及其来源、用途授权，`personal_memory_candidates` 中待确认的提议与去重指纹。 |
+| 核心 | 学习对象 · `src/objects/commands.ts`、`src/objects/registry.ts`、`src/http/objects.ts` | 七类对象共用的命令入口、对象注册表和资料库读取，规则见 [2.3](#23-学习对象与命令)。 | `command_receipts` 中每条命令的对象类型、对象 ID、内容指纹和结果。 |
 | 基础设施 | 模型适配器 · `src/models/chat-completions.ts` | 将内核的模型请求转换成 Chat Completions 调用，传递取消信号并校验供应商响应。 | 供应商配置和单次调用的传输数据。 |
 | 基础设施 | PostgreSQL · `src/storage`、`migrations` | 提供数据库连接、通用事务入口、建表和演示初始化。 | 按各模块定义存储数据，由所有者维护写入规则。 |
 
@@ -113,9 +114,30 @@ Web 的[页面定义](../clients/web/src/workspace-pages.tsx)集中声明路径�
 
 浏览器切回前台时重新验证登录会话，并刷新对话快照。账号相同时保留页面和草稿，切换账号时按新用户重新挂载页面。前端通过[对话状态](../clients/web/src/conversation-session-state.ts)合并已发布快照、请求收件与流式进度，统一推导发送、停止、重试与恢复的界面状态。
 
+### 2.3 学习对象与命令
+
+用户保有的东西分为七类学习对象：对话、材料、个人记忆、学习目标、复习、代办授权和活动。每类对象在 `src/objects/<对象>` 下有一份[对象定义](../src/objects/definition.ts)，写明视图怎么读、接受哪些命令、命令按什么规则执行，以及每种拒绝原因对应的状态码和提示。[注册表](../src/objects/registry.ts)把七份定义放在一起，HTTP 接入按注册表统一挂载路由。账号、登录会话和运行设置不属于学习对象，保留各自的接口。
+
+| 对象 | 路径 | 视图 | 命令 |
+| --- | --- | --- | --- |
+| 对话 | `/conversations` | 最近使用的对话及所属目标 | `rename`、`delete`、`set_goal` |
+| 材料 | `/materials` | 我的材料 | `delete` |
+| 个人记忆 | `/personal-memories` | 记忆、待确认的提议和提议开关 | `remember`、`correct`、`forget`、`accept_candidate`、`reject_candidate`、`set_suggestions` |
+| 学习目标 | `/learning-goals` | 目标及其下的对话和复习 | `create`、`update`、`delete` |
+| 复习 | `/reviews` | 学习记录 | `accept`、`later`、`reschedule`、`stop_topic`、`stop_reminders`、`resume_reminders` |
+| 代办授权 | `/delegations` | 授权和执行记录 | `grant`、`update`、`revoke`、`undo` |
+| 活动 | `/activities` | 活动及已领提示数 | `request_hint`、`start` |
+
+- **读取与命令。** `GET /api/<路径>` 返回视图，`POST /api/<路径>/commands` 执行一条命令，路径和类型定义在[对象契约](../src/contracts/objects.ts)。执行成功返回 `{ view, result }`：`view` 与读取的视图相同，`result` 只在命令产出东西时有值，例如领到的提示、发布的复习题或执行的提议。拒绝返回 `{ reason, message }`：`invalid`（`400`，不符合契约）、`reused`（`409`，命令 ID 已用于其他内容），以及各对象自己的原因，如 `conflict`、`missing`、`limit`。
+- **收据。** 每条命令带稳定的 `commandId`，在一个事务里先锁住用户，再查 `command_receipts`。同一 ID、同一内容按收据返回当时的结果和当前视图，不再执行；内容不同则拒绝为 `reused`。被拒绝的命令整体回滚，不留收据，同一 ID 可以再发。指纹不含命令 ID，按键名排序覆盖嵌套字段，并包含对象类型。收据不随对象删除，迟到的重放在删除之后仍能识别。活动内问答索取提示时，以消息的请求 ID 作为 `request_hint` 的命令 ID，与直接领取共用一份收据。
+- **跨对象写入。** 命令只通过其他对象导出的入口改动它们，例如删除目标时由对话一侧解除归属、撤销代办时由目标、记忆或复习一侧恢复。Agent 提议（目标、进展、授权、复习改期）只能从本人已发布回复里的提议块执行，由[提议核对](../src/objects/proposals.ts)统一读取提议块，再由各对象比对内容。删除材料、纠正或忘记记忆时，相关回复经 `retireReplies` 改为不可用。
+- **资料库。** `GET /api/library` 在一个只读快照里返回七类对象的视图，键名就是对象类型，各项与对应的 `GET /api/<路径>` 相同。
+- **网页抓取。** `POST /api/materials/web-pages` 需要联网读取页面，不放在事务里执行，也不走收据；同样的正文总是落到同一份材料。
+- **Web。** [对象客户端](../clients/web/src/objects-client.ts)的 `useObject` 读取视图并发送命令。同一内容在拿到答复前重试会沿用原来的命令 ID，得到答复后再发相同内容算作新命令；收到 `409` 或 `404` 时重新读取视图，下一次操作从另一端保存的状态开始。
+
 ## 3. 对话请求、执行与恢复
 
-用户可以有多个对话，每个对话有多轮问答。客户端为新对话生成 `conversationId`，地址为 `#/c/<conversationId>`；第一条消息收件时在同一事务里创建对话，标题取这条消息的前 40 个字，之后每次收件更新最近使用时间。尚未发出消息的对话不保存。`GET /api/conversations` 按最近使用返回对话列表，`GET /api/conversations/:conversationId` 返回该对话的快照，不存在的对话返回空快照。`POST /api/conversation` 用 `conversationId` 指定对话，用 `requestId` 标识一次提交，同一请求不能在另一个对话里重放。`POST /api/conversations/:conversationId/commands` 受理重命名 `rename` 和删除 `delete`，以稳定的 `commandId` 和命令指纹记收据，重放时返回当前列表。删除在一个事务里移除对话的消息、回复、复习邀请、记忆提议、提取任务和摘要；从这个对话保存的个人记忆保留并清空来源，由讨论开始的活动保留并解除与讨论的关联。被删除的对话 ID 记入 `deleted_conversations`，之后发往它的消息、复习命令和快照读取返回 `410`，迟到的请求不会重建对话。每个对话同时最多有一条回复在生成，不同对话互不阻塞。材料追问的父消息必须属于同一对话，普通对话的模型历史和摘要也只读当前对话。用 `messageText` 传入用户原话，材料选择使用可选的 `materialSelection`。Web 的「附加原文」把粘贴的文字或在浏览器里读取的文件作为 `excerpt` 发出：.txt、.md 直接读取，PDF 由 `pdfjs-dist` 逐页提取文字并在每页开头标注「【第 N 页】」，.docx 由 `mammoth` 提取正文。两个解析库在选择这类文件时才加载，原件不上传，文件以 20 MB 为限；读不出文字的扫描件和旧版 .doc 给出原因。超出上限时，PDF 默认选择放得下的前几页并可调整页码范围，其他文字可以只保留前面部分。单份原文与整段讨论都以 `materialTextLimit`（500,000 字符）和 `materialSourceLimit`（16 份）为上限。新消息是否接着讨论由客户端从已发布轮次推出：最近一条完成的轮次是材料讨论时带上 `parentRequestId`，用户选择结束讨论时不带；待发送的原文和这一选择保存在该对话的草稿里。`kind: 'user'` 的轮次返回 `messageText`、`replyBlocks` 和适用时的材料快照 `materialContext`。`kind: 'review_question'` 的轮次返回 `questionBlocks`。失败重试通过尝试序号区分。同一次尝试可以包含多个模型和工具步骤。步骤共用当次上下文与预算，属于同一请求的执行过程，最终发布一条用户可读的回复。
+用户可以有多个对话，每个对话有多轮问答。客户端为新对话生成 `conversationId`，地址为 `#/c/<conversationId>`；第一条消息收件时在同一事务里创建对话，标题取这条消息的前 40 个字，之后每次收件更新最近使用时间。尚未发出消息的对话不保存。`GET /api/conversations` 按最近使用返回对话列表，`GET /api/conversations/:conversationId` 返回该对话的快照，不存在的对话返回空快照。`POST /api/conversation` 用 `conversationId` 指定对话，用 `requestId` 标识一次提交，同一请求不能在另一个对话里重放。`POST /api/conversations/commands` 受理重命名 `rename`、删除 `delete` 和归入目标 `set_goal`，命令带 `conversationId`，按[学习对象](#23-学习对象与命令)的规则记收据，重放时返回当前列表。删除在一个事务里移除对话的消息、回复、复习邀请、记忆提议、提取任务和摘要；从这个对话保存的个人记忆保留并清空来源，由讨论开始的活动保留并解除与讨论的关联。被删除的对话 ID 记入 `deleted_conversations`，之后发往它的消息、复习命令和快照读取返回 `410`，迟到的请求不会重建对话。每个对话同时最多有一条回复在生成，不同对话互不阻塞。材料追问的父消息必须属于同一对话，普通对话的模型历史和摘要也只读当前对话。用 `messageText` 传入用户原话，材料选择使用可选的 `materialSelection`。Web 的「附加原文」把粘贴的文字或在浏览器里读取的文件作为 `excerpt` 发出：.txt、.md 直接读取，PDF 由 `pdfjs-dist` 逐页提取文字并在每页开头标注「【第 N 页】」，.docx 由 `mammoth` 提取正文。两个解析库在选择这类文件时才加载，原件不上传，文件以 20 MB 为限；读不出文字的扫描件和旧版 .doc 给出原因。超出上限时，PDF 默认选择放得下的前几页并可调整页码范围，其他文字可以只保留前面部分。单份原文与整段讨论都以 `materialTextLimit`（500,000 字符）和 `materialSourceLimit`（16 份）为上限。新消息是否接着讨论由客户端从已发布轮次推出：最近一条完成的轮次是材料讨论时带上 `parentRequestId`，用户选择结束讨论时不带；待发送的原文和这一选择保存在该对话的草稿里。`kind: 'user'` 的轮次返回 `messageText`、`replyBlocks` 和适用时的材料快照 `materialContext`。`kind: 'review_question'` 的轮次返回 `questionBlocks`。失败重试通过尝试序号区分。同一次尝试可以包含多个模型和工具步骤。步骤共用当次上下文与预算，属于同一请求的执行过程，最终发布一条用户可读的回复。
 
 ```mermaid
 sequenceDiagram
@@ -201,7 +223,7 @@ Web 侧栏的「运行设置」由部署名单控制。`GET /api/agent-settings`
 - **公开视图。** 对话快照里每份来源带名称、总长度和开头至多 2,000 字的预览，`truncated` 标明是否只显示了开头。客户端用总长度计算一场讨论还能附加多少原文。
 
 - **我的材料。** `GET /api/materials` 列出用户的材料、字数、上传时间和用过它的对话数。附加原文时可以用 `materialSelection.materialIds` 直接选用已有材料，不重新上传；接着讨论时同样可以补充。删除对话不删除材料。
-- **网页。** `POST /api/materials/web-pages` 收一个网址，由 [`web-page-fetch.ts`](../src/app/web-page-fetch.ts) 抓取页面、[`web-page-text.ts`](../src/app/web-page-text.ts) 提取正文和标题后存入材料库，返回这份材料，客户端再按 `materialIds` 选用。材料另记来源网址和抓取时间，对话里的来源和「我的材料」都显示出自哪个网站；内容完全相同时复用已有材料。只取抓取当时的版本，不执行页面脚本，也不重新抓取。
+- **网页。** `POST /api/materials/web-pages` 收一个网址，由 [`web-page-fetch.ts`](../src/objects/materials/web-page-fetch.ts) 抓取页面、[`web-page-text.ts`](../src/objects/materials/web-page-text.ts) 提取正文和标题后存入材料库，返回这份材料，客户端再按 `materialIds` 选用。材料另记来源网址和抓取时间，对话里的来源和「我的材料」都显示出自哪个网站；内容完全相同时复用已有材料。只取抓取当时的版本，不执行页面脚本，也不重新抓取。
   - **只抓公开地址。** 只接受 http、https 和默认端口，不接受带用户名或密码的地址。每一跳的网址不超过 2,000 字符。DNS 解析的结果在连接时检查，回环、内网、链路本地（含云服务器元数据地址）、组播和保留地址一律拒绝；重定向最多 5 次，每一跳重新检查。`WEB_PAGE_ALLOWED_ORIGINS` 列出的来源不受地址检查，只用于测试。
   - **限制。** 整次抓取 15 秒，响应最多 5 MB（解压后计），只接受 HTML 和纯文本。每个用户每小时最多抓取 30 次，连接前就被拒绝的地址不计次数。正文用 Readability 提取；提取不到正文、需要登录、正文由脚本生成或超过字数上限时，返回原因，客户端提示改为粘贴文字。
 - **从系统分享带入。** 应用清单声明 `share_target`，手机上把网页或文字分享到 Human Epochs 时打开 `/?share-title=…&share-text=…&share-url=…`，Web 转到 `#/share`。分享文字里的第一个 http(s) 网址也算作网页。分享页列出带来的网页和文字，网页用「读取网页，带入新对话」按上面的方式抓取，作为已选材料；没有网页、或用户选「只带入文字」时，文字作为待附加的原文。带入的内容放进一段新对话的草稿，由用户写好问题再发出；抓取失败时显示原因，可以改为只带入文字。
@@ -213,19 +235,19 @@ Web 侧栏的「运行设置」由部署名单控制。`GET /api/agent-settings`
 
 ### 活动与提示
 
-`POST /api/conversation/:requestId/activity` 为已完成且可接续的讨论创建活动，在同一事务内写入 `activities` 和 `discussion_activities`。发起或重复调用该命令都会返回本讨论对应的活动 ID。`discussionVersion` 标识材料讨论的发布版本，活动的 `courseVersion` 标识所用课程的版本，活动状态通过 `revision` 跟踪。活动标题取自课程，演示初始化按用户和活动的 `seed_key` 去重。`GET /api/activities/:activityId/conversation` 返回活动内问答及用于发起活动的材料讨论记录（如有），`POST` 在同一路径接收活动内消息。明确索取提示时以消息请求 ID 调用领域入口。
+`POST /api/activities/commands` 的 `start` 命令带讨论的 `requestId`，为已完成且可接续的讨论创建活动，在同一事务内写入 `activities` 和 `discussion_activities`。发起或重复调用该命令都会返回本讨论对应的活动 ID。`discussionVersion` 标识材料讨论的发布版本，活动的 `courseVersion` 标识所用课程的版本，活动状态通过 `revision` 跟踪。活动标题取自课程，演示初始化按用户和活动的 `seed_key` 去重。`GET /api/activities/:activityId/conversation` 返回活动内问答及用于发起活动的材料讨论记录（如有），`POST` 在同一路径接收活动内消息。明确索取提示时以消息请求 ID 调用领域入口。
 
-`POST /api/activities/:activityId/hints` 在活动锁内先查操作收据，再核对 `expectedRevision` 及剩余提示。领取事务一并写入 `hintText` 的收据、更新 `claimedHints` 和活动的当前 `revision`。两端重放同一操作会读到原提示和当前活动。各端通过 `GET /api/activities/:activityId` 读取活动标题、课程信息、已领提示和可用操作。活动内问答提交 `messageText` 和 `expectedRevision`，发布后返回该轮的 `replyText`。
+`request_hint` 命令先查操作收据，再在活动锁内核对 `expectedRevision` 及剩余提示。领取事务一并写入收据（结果为 `hintText`）、更新 `claimedHints` 和活动的当前 `revision`。两端重放同一操作会读到原提示。`GET /api/activities` 列出活动、已领和全部提示数，以及发起它的讨论。各端通过 `GET /api/activities/:activityId` 读取活动标题、课程信息、已领提示和可用操作。活动内问答提交 `messageText` 和 `expectedRevision`，发布后返回该轮的 `replyText`。
 
 ### 主动复习
 
 复习由对话应用服务协调，内部复习领域持有邀请、到期时间和提醒偏好。复用材料讲解的结构化模型输出、来源核验和对话收件流程。用户可以从新对话里的课程示例开始，或直接在对话中提到课程材料的标题。
 
 1. **安排。** 在线模型可以在材料讲解或复习反馈里附上复习主题、复习题题面、参考要点、引文及建议间隔。复习题的来源限于本轮已读的原文，引文须逐字出自发起讨论那一轮保存的材料快照。课程原文还须与当前发布的课程一致，课程更新后旧邀请失效；用户附加的原文（`excerpt:` 来源）只核对快照，删除所在对话时邀请随之失效。复习建议使用 1 至 30 天的整数间隔。服务端独立校验建议，按时钟计算到期时间，并与对话回复一起提交。没有有效建议时照常发布回复。每位用户最多保留一条来源仍有效的待处理邀请。邀请随附来源名称和所在对话的标题，可以在任意对话里接受，复习题发布到接受它的对话。
-2. **邀请。** 邀请属于用户。每个对话的快照都随附当前到期的 `reviewInvitation`，对话内只显示一条可略过的邀请，出现时保持当前焦点。`POST /api/conversation/review-invitations` 通过 `reviewInvitationId` 受理接受、稍后和停止提醒，先查稳定操作 ID 的收据，再核对邀请状态和来源。命令带有 `conversationId`，接受时在同一事务内把复习题发布到这个对话并保存收据，双端重复接受回到同一题。稍后将原题推迟一天，停止提醒会取消待处理的邀请并停止后续主动邀约。
+2. **邀请。** 邀请属于用户。每个对话的快照都随附当前到期的 `reviewInvitation`，对话内只显示一条可略过的邀请，出现时保持当前焦点。`POST /api/reviews/commands` 通过 `reviewInvitationId` 受理接受 `accept` 和稍后 `later`，`stop_reminders` 停止提醒；先查稳定操作 ID 的收据，再核对邀请状态和来源。接受命令带有 `conversationId`，接受时在同一事务内把复习题发布到这个对话并保存收据，双端重复接受回到同一题。稍后将原题推迟一天，停止提醒会取消待处理的邀请并停止后续主动邀约。
 3. **作答。** 用户继续发送对话消息。应用服务按题目关联读取原文和答案依据，AI 根据实际作答反馈，并判断是否需要再安排一题。换话题、跳过和未回应都不作为作答证据。答案依据在反馈阶段才公开。复习题通过独立消息类型保存，来源失效时仍保留这一类型，题面与作答入口随来源失效。记忆来源只接收用户消息。服务端拒绝使用旧来源的尝试写入。
 4. **记录结果。** 反馈作答时模型返回 `reviewOutcome`（`recalled`、`partial`、`forgotten` 和一句依据），评判只看这一次的回答，不计入之前的讨论和讲解。结果与反馈在同一事务里写入 `review_attempts`。下一次复习的间隔仍由模型提议，服务端按结果限定范围：没想起来 1 至 2 天，部分答出 2 至 7 天，独立答出至少 4 天。反馈正文里的引号可以引用用户这一次的回答，`citations` 仍须出自原文。
-5. **学习记录。** `GET /api/learning-record` 按发起讨论的轮次汇总复习主题、来源、所在对话、作答历史和下次复习时间。`POST /api/learning-record/commands` 受理 `stop_topic`（取消该主题待处理的邀请，并记入 `review_topic_stops`，之后不再安排）和 `resume_reminders`（重新开启复习提醒）。两种命令只朝一个方向改变状态，重复提交结果相同。
+5. **学习记录。** `GET /api/reviews` 按发起讨论的轮次汇总复习主题、来源、所在对话、作答历史和下次复习时间。`POST /api/reviews/commands` 同样受理 `stop_topic`（取消该主题待处理的邀请，并记入 `review_topic_stops`，之后不再安排）和 `resume_reminders`（重新开启复习提醒）。两种命令只朝一个方向改变状态，重复提交结果相同。
 
 验收用固定模型和时钟走通从材料讨论到主动邀请、作答和再次安排。检查建议异常时正常回复、到期前保持无邀请、略过后继续对话、跨端重放、停止提醒和来源失效。评价复习效果时抽样检查间隔后的换题作答。
 
@@ -257,7 +279,7 @@ Web 带有应用清单和一个 Service Worker，手机上可以添加到主屏�
 
 学习目标记录用户想长期学会的事，例如「看懂天气图」。它属于用户本人，由学习目标领域（`src/app/learning-goals.ts`）维护，存在 `learning_goals` 中：标题（不超过 40 字）、为什么想学和当前进展（各不超过 200 字）、状态（进行中、已暂停、已完成）和修订号。每个用户最多 20 个目标，同时进行中的最多 5 个。
 
-- **命令与收据。** `GET /api/learning-goals` 返回全部目标。`POST /api/learning-goals/commands` 受理 `create`、`update`、`delete`，每条命令带稳定的 `commandId`，收据存在 `learning_goal_command_receipts`。同一命令重放返回当前列表，同一 ID 换了内容返回 `409`。修改和删除带 `expectedRevision`，另一端先改过时返回 `409`。新目标的 ID 取创建命令的 ID。
+- **命令与收据。** `GET /api/learning-goals` 返回全部目标。`POST /api/learning-goals/commands` 受理 `create`、`update`、`delete`，每条命令带稳定的 `commandId`，按[学习对象](#23-学习对象与命令)的规则记收据：同一命令重放返回当前列表，同一 ID 换了内容返回 `409`。修改和删除带 `expectedRevision`，另一端先改过时返回 `409`。新目标的 ID 取创建命令的 ID。
 - **Agent 提议。** 在线普通对话里，用户表达了想长期学会某件事、而进行中的目标里没有相近的，模型可以在回复末尾附一个 `goal` 代码块，解析为 `goal_proposal` 内容块（标题和为什么想学），每条回复最多一个。图示代码块无效时作为代码留在正文里，提议无效时只是一段 JSON，直接丢弃。模型容易换个说法重复提议已有的目标，所以服务端发布前再核对一次：提议标题与用户任何状态的目标有一半以上的词元相同（拉丁字母和数字按整词，其余按相邻两字，忽略空格和标点）时，丢弃这条提议。提议只是回复的一部分，用户点「设为学习目标」才创建目标；创建命令带上提议所在的请求 ID 和块 ID，服务端核对这个块确实在该用户已发布的回复里，同一提议只能建一个目标。各端按目标列表里的提议块 ID 显示「已设为学习目标」。
 - **进入模型输入。** 在线普通对话把进行中目标的标题、为什么想学和当前进展放进参考数据，与参考记忆同一段，标明是用户设定的目标、只作为背景。已暂停和已完成的目标不发送。目标只是背景信息，回复不记录用到了哪些目标；目标在生成期间被修改，不影响这条回复发布。材料讨论和本地引导不读取目标。
 - **删除。** 删除目标只删这一行，收据保留用于识别重放；已发布回复里的提议仍然显示，可以重新设为目标。删除账号时目标随用户删除。
@@ -274,7 +296,7 @@ Web 带有应用清单和一个 Service Worker，手机上可以添加到主屏�
 代办授权让用户允许 Agent 在一段时间内、有限次数地直接做某一类事，不用每次确认。它由代办授权领域（`src/app/delegations.ts`）维护，执行器在 `src/app/delegated-actions.ts`。
 
 - **四种动作和对象。** 每项授权只有一个动作，并记下它能动的对象：`goal_progress` 更新某一个目标的进展（对象是目标，目标删除时授权随之删除）；`save_memory` 保存记忆提议（对象是记忆种类，只能是本人陈述 `statement` 和愿望 `wish`，推断总要本人确认）；`reschedule_review` 调整用户自己待做的复习；`email_review_reminder` 在复习到期时发邮件（对象是授权时已确认的邮箱，之后换了邮箱就不再匹配）。期限 1 至 90 天，次数 1 至 100 次，同时有效的授权最多 20 项。
-- **命令与收据。** `GET /api/delegations` 返回授权、最近 50 条执行记录、邮件是否可用和已确认的邮箱。`POST /api/delegations/commands` 受理 `grant`、`update`（从现在起重设期限和次数，次数不能少于已用次数，带 `expectedRevision`）、`revoke`（保留记录，重复撤销不变）和 `undo`（撤销一次执行），收据存在 `delegation_command_receipts`，同一命令重放返回当前视图，同一 ID 换内容返回 `409`。授权的 ID 取授予命令的 ID。邮件提醒要求部署配置了邮件服务、账号邮箱已确认。
+- **命令与收据。** `GET /api/delegations` 返回授权、最近 50 条执行记录、邮件是否可用和已确认的邮箱。`POST /api/delegations/commands` 受理 `grant`、`update`（从现在起重设期限和次数，次数不能少于已用次数，带 `expectedRevision`）、`revoke`（保留记录，重复撤销不变）和 `undo`（撤销一次执行），收据与其他对象共用：同一命令重放返回当前视图，同一 ID 换内容返回 `409`。授权的 ID 取授予命令的 ID。邮件提醒要求部署配置了邮件服务、账号邮箱已确认。
 - **执行时再次核对。** 每次执行都在产生它的事务里锁住授权行，按当时的时钟重新核对：没撤销、没到期、还有次数、对象相符；然后通过目标、复习或个人记忆领域的入口写入，再写一条执行记录并把已用次数加一。执行记录以「动作 + 操作 ID」为主键，操作 ID 取触发它的东西：回复里的提议块 ID、记忆提议 ID 或到期复习的 ID，所以同一来源只执行一次。目标进展和复习改期在回复发布的事务里执行，记忆在提议写入的事务里执行，邮件由后台任务执行：先记下执行再发信，进程中断可能少发一封，但不会重复发。
 - **撤销一次执行。** 目标进展在当前进展仍是代办写入的文字时恢复原来的进展；记忆在仍存在时按「忘记」处理，依赖它的回复同样失效；复习在仍未作答、到期时间仍是代办设定的时间时恢复原时间。对象之后又改过时返回 `409`。已发出的邮件不能撤回。执行记录的描述按对象当前状态读取，忘记的记忆、删除的复习不再显示内容。
 - **Agent 提议。** 在线普通对话的参考数据带上用户待做的复习（主题和还有几天到期）和已生效授权的动作。用户明确要求「以后这类事直接做」时，模型可以附 `delegation` 代码块，解析为 `delegation_proposal`；目标进展授权的目标由服务端取自对话所属的目标，同一动作（及目标）已有生效授权时丢弃提议。用户点「授权」时授予命令带上提议的请求 ID 和块 ID，服务端核对动作和目标与提议一致，同一提议只能授予一次。用户想把复习提前或推后时，模型可以附 `review_schedule` 代码块，解析为 `review_schedule_proposal`，服务端填入待做复习的 ID 和主题，没有待做复习时丢弃。没有授权时，用户点「改期」走复习命令 `reschedule`（收据记下提议块 ID）；有授权时随回复直接改期。对话快照的 `proposalOutcomes` 标出哪些提议已由用户确认或按授权执行，各端据此显示。

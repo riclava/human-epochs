@@ -1,51 +1,45 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ConversationSnapshot, ReviewInvitationAnswer, ReviewInvitationCommand, ReviewInvitation } from '../../../src/contracts/conversation'
-import { HttpError, request } from './api'
+import { useRef, useState } from 'react'
+import type { ReviewInvitation } from '../../../src/contracts/conversation'
+import { HttpError } from './api'
+import { sendCommand, useCommandIds } from './objects-client'
 
-const actionLabels = { accept: '试一题', later: '稍后再答', stop: '停止复习提醒' }
+export type ReviewInvitationAnswer = 'accept' | 'later' | 'stop'
+const actionLabels: Record<ReviewInvitationAnswer, string> = { accept: '试一题', later: '稍后再答', stop: '停止复习提醒' }
 
 export function ReviewInvitationCard({ invitation, userId, conversationId, disabled, onResult, onStale, onUnauthorized }: {
   invitation: ReviewInvitation
   userId: string
   conversationId: string
   disabled: boolean
-  onResult: (snapshot: ConversationSnapshot, action: ReviewInvitationAnswer, restoreFocus: boolean) => void
+  // The conversation reads its snapshot again, which then holds the question or no longer holds the invitation.
+  onResult: (action: ReviewInvitationAnswer, restoreFocus: boolean) => void
   onStale: (restoreFocus: boolean) => void
   onUnauthorized: () => void
 }) {
   const [pending, setPending] = useState<ReviewInvitationAnswer | null>(null)
   const [error, setError] = useState(false)
-  const saved = useRef<ReviewInvitationCommand | null>(null)
-  const active = useRef<AbortController | null>(null)
+  const commandIds = useCommandIds()
   const region = useRef<HTMLElement>(null)
 
-  useEffect(() => () => active.current?.abort(), [])
-
   async function apply(action: ReviewInvitationAnswer) {
-    if (active.current || disabled) return
-    const command = saved.current?.action === action ? saved.current :
-      { action, conversationId, commandId: crypto.randomUUID(), reviewInvitationId: invitation.reviewInvitationId }
-    saved.current = command
-    const controller = new AbortController()
-    active.current = controller
+    if (pending || disabled) return
+    const { reviewInvitationId } = invitation
+    const command = action === 'accept' ? { operation: 'accept', reviewInvitationId, conversationId } as const
+      : action === 'later' ? { operation: 'later', reviewInvitationId } as const : { operation: 'stop_reminders' } as const
+    const taken = commandIds.take(command)
     setPending(action)
     setError(false)
     const hasFocus = () => !!region.current?.contains(document.activeElement)
     try {
-      const response = await request('/conversation/review-invitations', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-        signal: controller.signal, body: JSON.stringify(command),
-      })
-      const snapshot: ConversationSnapshot = await response.json()
-      if (!controller.signal.aborted) onResult(snapshot, action, hasFocus())
+      await sendCommand('review', userId, { ...command, commandId: taken.id })
+      taken.settle()
+      onResult(action, hasFocus())
     } catch (cause) {
-      if (controller.signal.aborted) return
       if (cause instanceof HttpError && cause.status === 401) onUnauthorized()
       else if (cause instanceof HttpError && (cause.status === 404 || cause.status === 409)) onStale(hasFocus())
       else setError(true)
     } finally {
-      active.current = null
-      if (!controller.signal.aborted) setPending(null)
+      setPending(null)
     }
   }
 

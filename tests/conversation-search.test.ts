@@ -43,8 +43,8 @@ test('search finds the user\'s own titles, messages and replies, with every word
   await send(weather, '天气图怎么看？')
   const other = randomUUID()
   await send(other, '100% 确定吗？')
-  await server.inject({ method: 'POST', url: `/api/conversations/${other}/commands`, headers: { cookie },
-    payload: { operation: 'rename', commandId: randomUUID(), title: '杂项笔记' } })
+  await server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie },
+    payload: { operation: 'rename', commandId: randomUUID(), conversationId: other, title: '杂项笔记' } })
   await send(randomUUID(), '冷锋是什么？', await login(server, 'bob@example.test'))
 
   const reply = await search('气压上升')

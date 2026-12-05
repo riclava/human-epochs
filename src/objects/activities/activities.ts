@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { ActivityViewSchema, type ActivityView, type RequestHintCommand, type RequestHintResult } from "../../contracts/activity.js";
-import { inTransaction } from "../../storage/transaction.js";
+import { activityCommandSchema, ActivityViewSchema, type ActivityList, type ActivityView, type RequestHintCommand } from "../../contracts/activity.js";
+import type { ObjectDefinition } from "../definition.js";
+import { startDiscussionActivity } from "./discussion.js";
 
-export async function listActivities(db: Pool, userId: string) {
-  const result = await db.query<{ activityId: string; title: string }>(`
-    SELECT id AS "activityId", title FROM activities
-    WHERE user_id = $1 ORDER BY id
+export async function listActivities(db: Pool | PoolClient, userId: string): Promise<ActivityList> {
+  const { rows } = await db.query<ActivityList["activities"][number]>(`
+    SELECT a.id AS "activityId", a.title, a.revision, cardinality(a.claimed_hints) AS "hintsClaimed",
+      jsonb_array_length(c.private_content->'hints') AS "hintsTotal",
+      CASE WHEN t.request_id IS NULL THEN NULL
+        ELSE jsonb_build_object('conversationId', t.conversation_id, 'requestId', t.request_id) END AS discussion
+    FROM activities a
+    JOIN course_versions c ON c.version = a.course_version
+    LEFT JOIN discussion_activities d ON d.user_id = a.user_id AND d.activity_id = a.id
+    LEFT JOIN conversation_turns t ON t.user_id = d.user_id AND t.request_id = d.source_request_id
+    WHERE a.user_id = $1 ORDER BY a.title, a.id
   `, [userId]);
-  return result.rows;
+  return { activities: rows };
 }
 
 export async function getActivity(db: Pool | PoolClient, userId: string, activityId: string): Promise<ActivityView | null> {
@@ -42,48 +50,42 @@ export async function lockActivity(db: PoolClient, userId: string, activityId: s
   return owned.rowCount ? getActivity(db, userId, activityId) : null;
 }
 
-type HintOutcome =
-  | { kind: "received"; result: RequestHintResult }
-  | { kind: "not_found" }
-  | { kind: "conflict" | "exhausted"; message: string; activity: ActivityView };
+export type HintRefusal = "missing" | "conflict" | "exhausted";
 
-export async function requestHintInTransaction(db: PoolClient, userId: string, command: RequestHintCommand): Promise<HintOutcome> {
-  const { activityId, expectedRevision, commandId } = command;
+// Claims the next hint for the revision the user saw. Runs under the command's receipt, so a replay answers with the
+// hint it claimed then.
+export async function claimHint(db: PoolClient, userId: string, { activityId, expectedRevision }: Omit<RequestHintCommand, "commandId" | "operation">) {
   const activity = await lockActivity(db, userId, activityId);
-  if (!activity) return { kind: "not_found" };
-
-  const reusedId = "这次请求已用于领取另一条提示。请核对当前提示后再试。";
-  const prior = (await db.query<{ matches: boolean; hintText: string }>(`
-    SELECT activity_id = $3 AND expected_revision = $4::integer AS matches, hint_text AS "hintText"
-    FROM activity_hint_receipts WHERE user_id = $1 AND command_id = $2
-  `, [userId, commandId, activityId, expectedRevision])).rows[0];
-  if (prior) {
-    if (prior.matches) return { kind: "received", result: { hintText: prior.hintText, activity } };
-    return { kind: "conflict", message: reusedId, activity };
-  }
-  if (activity.revision !== expectedRevision) {
-    return { kind: "conflict", message: "活动已更新，请查看已领提示后再试。", activity };
-  }
-  if (!activity.allowedActions.includes("requestHint")) {
-    return { kind: "exhausted", message: "这项活动的提示已全部领取。", activity };
-  }
-
-  const inserted = await db.query<{ hintText: string }>(`
-    INSERT INTO activity_hint_receipts (user_id, command_id, activity_id, expected_revision, course_version, hint_text)
-    SELECT $1, $2, $3, $4, version, private_content->'hints'->>($6::int)
-    FROM course_versions WHERE version = $5
-    ON CONFLICT (user_id, command_id) DO NOTHING RETURNING hint_text AS "hintText"
-  `, [userId, commandId, activityId, expectedRevision, activity.courseVersion, activity.claimedHints.length]);
-  const receipt = inserted.rows[0];
-  if (!receipt) return { kind: "conflict", message: reusedId, activity };
-
+  if (!activity) return "missing" as const;
+  if (activity.revision !== expectedRevision) return "conflict" as const;
+  if (!activity.allowedActions.includes("requestHint")) return "exhausted" as const;
+  const { rows: [hint] } = await db.query<{ hintText: string }>(`
+    SELECT private_content->'hints'->>($2::int) AS "hintText" FROM course_versions WHERE version = $1
+  `, [activity.courseVersion, activity.claimedHints.length]);
   await db.query(`
     UPDATE activities SET claimed_hints = array_append(claimed_hints, $2), revision = revision + 1 WHERE id = $1
-  `, [activityId, receipt.hintText]);
-  const updated = (await getActivity(db, userId, activityId))!;
-  return { kind: "received", result: { hintText: receipt.hintText, activity: updated } };
+  `, [activityId, hint!.hintText]);
+  return { hintText: hint!.hintText };
 }
 
-export function requestHint(pool: Pool, userId: string, command: RequestHintCommand): Promise<HintOutcome> {
-  return inTransaction(pool, db => requestHintInTransaction(db, userId, command));
-}
+export const hintRefusals: Record<HintRefusal, readonly [number, string]> = {
+  missing: [404, "找不到这项活动。"],
+  conflict: [409, "活动已更新，请查看已领提示后再试。"],
+  exhausted: [409, "这项活动的提示已全部领取。"],
+};
+
+export const activityObject: ObjectDefinition<"activity", HintRefusal | "unavailable"> = {
+  type: "activity",
+  schema: activityCommandSchema,
+  invalid: "请重新打开这项活动后再试。",
+  refusals: { ...hintRefusals, unavailable: [404, "无法从这段讨论开始活动。"] },
+  read: (db, userId) => listActivities(db, userId),
+  async execute(db, userId, command) {
+    if (command.operation === "start") {
+      const started = await startDiscussionActivity(db, userId, command.requestId);
+      return started ? { objectId: started.activityId, result: { activityId: started.activityId } } : "unavailable";
+    }
+    const claimed = await claimHint(db, userId, command);
+    return typeof claimed === "string" ? claimed : { objectId: command.activityId, result: claimed };
+  },
+};

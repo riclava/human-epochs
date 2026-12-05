@@ -40,7 +40,7 @@ test('conversations belong to goals, which collect their reviews, and the Agent 
     return readConversationTurn(response.payload, String(response.headers['content-type']))
   }
   const command = (conversationId: string, payload: object, asCookie = cookie) => server.inject({ method: 'POST',
-    url: `/api/conversations/${conversationId}/commands`, headers: { cookie: asCookie }, payload: { commandId: randomUUID(), ...payload } })
+    url: '/api/conversations/commands', headers: { cookie: asCookie }, payload: { commandId: randomUUID(), conversationId, ...payload } })
   const goals = async () => (await server.inject({ url: '/api/learning-goals', headers: { cookie } })).json<LearningGoalList>().goals
   const snapshot = async (conversationId: string) => (await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>()
   const goalId = randomUUID()
@@ -80,7 +80,7 @@ test('conversations belong to goals, which collect their reviews, and the Agent 
     VALUES ($1, $2, $3, 'recalled', '答对了', now())`, [user.id, answer.requestId, invitation.id])
   ;[goal] = await goals()
   assert.equal(goal!.activity.latestResult, 'recalled')
-  const record = (await server.inject({ url: '/api/learning-record', headers: { cookie } })).json<LearningRecord>()
+  const record = (await server.inject({ url: '/api/reviews', headers: { cookie } })).json<LearningRecord>()
   assert.deepEqual(record.topics.map(topic => [topic.topic, topic.goalId]), [['冷锋过境', goalId]])
 
   // A paused goal is not offered for progress, and deleting a goal releases its conversations.
@@ -115,7 +115,7 @@ test('accepting a proposal puts its conversation under the new goal unless it al
   const other = randomUUID()
   await server.inject({ method: 'POST', url: '/api/learning-goals/commands', headers: { cookie }, payload: {
     operation: 'create', commandId: other, title: '乐理', motivation: '', progress: '', status: 'active' } })
-  await server.inject({ method: 'POST', url: `/api/conversations/${conversationId}/commands`, headers: { cookie }, payload: { operation: 'set_goal', commandId: randomUUID(), goalId: other } })
+  await server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie }, payload: { operation: 'set_goal', commandId: randomUUID(), conversationId, goalId: other } })
   await server.inject({ method: 'POST', url: '/api/learning-goals/commands', headers: { cookie }, payload: {
     operation: 'delete', commandId: randomUUID(), id: goalId, expectedRevision: 1 } })
   await server.inject({ method: 'POST', url: '/api/learning-goals/commands', headers: { cookie }, payload: {

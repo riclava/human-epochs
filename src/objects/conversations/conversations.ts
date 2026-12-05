@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { conversationTitle, type ConversationCommand, type ConversationList } from "../../contracts/conversation.js";
-import { inTransaction } from "../../storage/transaction.js";
+import { conversationCommandSchema, conversationTitle, conversationTitleLimit, type ConversationList } from "../../contracts/conversation.js";
+import type { ObjectDefinition } from "../definition.js";
 
 export async function isDeletedConversation(db: Pool | PoolClient, userId: string, conversationId: string) {
   const { rowCount } = await db.query("SELECT 1 FROM deleted_conversations WHERE user_id = $1 AND id = $2", [userId, conversationId]);
@@ -29,11 +28,22 @@ export async function readConversationHeading(db: Pool | PoolClient, userId: str
 }
 
 export async function listConversations(db: Pool | PoolClient, userId: string): Promise<ConversationList> {
-  const { rows } = await db.query<{ conversationId: string; title: string; updatedAt: Date }>(`
-    SELECT id AS "conversationId", title, updated_at AS "updatedAt" FROM conversations
+  const { rows } = await db.query<{ conversationId: string; title: string; updatedAt: Date; goalId: string | null }>(`
+    SELECT id AS "conversationId", title, updated_at AS "updatedAt", goal_id AS "goalId" FROM conversations
     WHERE user_id = $1 ORDER BY updated_at DESC, id LIMIT 200
   `, [userId]);
   return { conversations: rows.map(row => ({ ...row, updatedAt: row.updatedAt.toISOString() })) };
+}
+
+// Replies that showed something now gone keep their place in the conversation but lose their content.
+export async function retireReplies(db: PoolClient, userId: string, requestIds: string[]) {
+  if (!requestIds.length) return;
+  await db.query(`
+    UPDATE conversation_turns t SET reply_blocks = (
+      SELECT jsonb_agg(jsonb_build_object('kind', 'unavailable', 'id', block->>'id') ORDER BY position)
+      FROM jsonb_array_elements(t.reply_blocks) WITH ORDINALITY AS b(block, position)
+    ) WHERE t.user_id = $1 AND t.request_id = ANY($2::uuid[]) AND t.reply_blocks IS NOT NULL
+  `, [userId, requestIds]);
 }
 
 // Deleting a conversation removes its turns and everything derived only from them: replies, review invitations,
@@ -67,23 +77,17 @@ async function renameConversation(db: PoolClient, userId: string, conversationId
   return renamed.rowCount === 1;
 }
 
-export function runConversationCommand(pool: Pool, userId: string, conversationId: string, command: ConversationCommand) {
-  const fingerprint = createHash("sha256")
-    .update(JSON.stringify([conversationId, command.operation,
-      command.operation === "rename" ? command.title : command.operation === "set_goal" ? command.goalId : null])).digest("hex");
-  return inTransaction(pool, async db => {
-    await db.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
-    const { rows: [receipt] } = await db.query<{ matches: boolean }>(`
-      SELECT command_fingerprint = $3 AS matches FROM conversation_command_receipts WHERE user_id = $1 AND command_id = $2
-    `, [userId, command.commandId, fingerprint]);
-    if (receipt) return receipt.matches ? { kind: "saved", list: await listConversations(db, userId) } as const : { kind: "conflict" } as const;
+export const conversationObject: ObjectDefinition<"conversation", "missing"> = {
+  type: "conversation",
+  schema: conversationCommandSchema,
+  invalid: `请输入 1 至 ${conversationTitleLimit} 个字的标题。`,
+  refusals: { missing: [404, "找不到这个对话。请刷新对话列表。"] },
+  read: (db, userId) => listConversations(db, userId),
+  async execute(db, userId, command) {
+    const { conversationId } = command;
     const done = command.operation === "delete" ? await deleteConversation(db, userId, conversationId)
       : command.operation === "set_goal" ? await setConversationGoal(db, userId, conversationId, command.goalId)
       : await renameConversation(db, userId, conversationId, command.title);
-    if (!done) return { kind: "missing" } as const;
-    await db.query(`
-      INSERT INTO conversation_command_receipts (user_id, command_id, command_fingerprint) VALUES ($1, $2, $3)
-    `, [userId, command.commandId, fingerprint]);
-    return { kind: "saved", list: await listConversations(db, userId) } as const;
-  });
-}
+    return done ? { objectId: conversationId, result: null } : "missing";
+  },
+};

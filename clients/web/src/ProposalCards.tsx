@@ -1,35 +1,33 @@
-import { createContext, useContext, useRef, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import type {
   ConversationSnapshot, DelegationProposalBlock, GoalProgressBlock, GoalProposalBlock, ReviewScheduleBlock,
 } from '../../../src/contracts/conversation'
-import {
-  delegationActionLabels, memoryKindLabels, type DelegationCommand, type DelegationGrant, type DelegationView,
-} from '../../../src/contracts/delegation'
-import type { LearningGoal, LearningGoalCommand } from '../../../src/contracts/learning-goal'
+import { delegationActionLabels, memoryKindLabels, type DelegationGrant, type DelegationView } from '../../../src/contracts/delegation'
+import type { LearningGoal } from '../../../src/contracts/learning-goal'
+import type { Unsent } from './objects-client'
 
 // What proposal cards in a conversation act with: the user's goals and grants, and what became of each proposal.
 export interface Proposals {
   goals: LearningGoal[] | null
-  run: (command: LearningGoalCommand) => Promise<string | null>
+  run: (command: Unsent<'goal'>) => Promise<string | null>
   delegations: DelegationView | null
-  runDelegation: (command: DelegationCommand) => Promise<string | null>
+  runDelegation: (command: Unsent<'delegation'>) => Promise<string | null>
   outcomes: ConversationSnapshot['proposalOutcomes']
-  // Confirms a reschedule proposal; the command ID stays the same across retries of one card.
-  reschedule: (block: ReviewScheduleBlock, requestId: string, commandId: string) => Promise<string | null>
+  reschedule: (block: ReviewScheduleBlock, requestId: string) => Promise<string | null>
 }
 
 export const ProposalsContext = createContext<Proposals | null>(null)
 
-// One confirmation per card. A retry after a failure reuses the command ID, so the server applies it at most once.
+// One confirmation per card. The object client reuses the command ID when the same confirmation is retried, so the
+// server applies it at most once.
 function useConfirm() {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const commandId = useRef(crypto.randomUUID())
-  async function confirm(action: (commandId: string) => Promise<string | null>) {
+  async function confirm(action: () => Promise<string | null>) {
     if (busy) return
     setBusy(true)
     setFailure('')
-    const problem = await action(commandId.current)
+    const problem = await action()
     setBusy(false)
     if (problem) setFailure(problem)
   }
@@ -53,8 +51,8 @@ export function GoalProposalCard({ block, requestId }: { block: GoalProposalBloc
   const taken = proposals?.goals?.find(goal => goal.proposalBlockId === block.id)
   const sameTitle = !taken && proposals?.goals?.find(goal => goal.title === block.title)
   const headingId = 'goal-proposal-' + block.id
-  const accept = () => confirm(async commandId => proposals ? proposals.run({
-    operation: 'create', commandId, title: block.title, motivation: block.motivation, progress: '',
+  const accept = () => confirm(async () => proposals ? proposals.run({
+    operation: 'create', title: block.title, motivation: block.motivation, progress: '',
     status: 'active', proposal: { requestId, blockId: block.id },
   }) : null)
 
@@ -76,8 +74,8 @@ export function GoalProgressCard({ block }: { block: GoalProgressBlock }) {
   const { busy, failure, confirm } = useConfirm()
   const goal = proposals?.goals?.find(item => item.id === block.goalId)
   const headingId = 'goal-progress-' + block.id
-  const keep = () => confirm(async commandId => proposals && goal ? proposals.run({
-    operation: 'update', commandId, id: goal.id, expectedRevision: goal.revision,
+  const keep = () => confirm(async () => proposals && goal ? proposals.run({
+    operation: 'update', id: goal.id, expectedRevision: goal.revision,
     title: goal.title, motivation: goal.motivation, progress: block.progress, status: goal.status,
   }) : null)
 
@@ -114,8 +112,8 @@ export function DelegationProposalCard({ block, requestId }: { block: Delegation
   const needsEmail = block.action === 'email_review_reminder' && view && !(view.emailAvailable && view.confirmedEmail)
   const headingId = 'delegation-proposal-' + block.id
   const grant = grantOf(block)
-  const accept = () => confirm(async commandId => proposals && grant
-    ? proposals.runDelegation({ operation: 'grant', commandId, grant, proposal: { requestId, blockId: block.id } }) : null)
+  const accept = () => confirm(async () => proposals && grant
+    ? proposals.runDelegation({ operation: 'grant', grant, proposal: { requestId, blockId: block.id } }) : null)
 
   return <section className="goal-proposal" aria-labelledby={headingId}>
     <p className="goal-proposal-label">提议代办授权</p>
@@ -138,7 +136,7 @@ export function ReviewScheduleCard({ block, requestId }: { block: ReviewSchedule
   const { busy, failure, confirm } = useConfirm()
   const outcome = proposals?.outcomes[block.id]
   const headingId = 'review-schedule-' + block.id
-  const move = () => confirm(async commandId => proposals ? proposals.reschedule(block, requestId, commandId) : null)
+  const move = () => confirm(async () => proposals ? proposals.reschedule(block, requestId) : null)
 
   return <section className="goal-proposal" aria-labelledby={headingId}>
     <p className="goal-proposal-label">{outcome === 'delegated' ? '按代办授权调整了复习时间' : '提议调整复习时间'}</p>

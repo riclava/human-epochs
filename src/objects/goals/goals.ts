@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
-  activeLearningGoalLimit, learningGoalLimit, type LearningGoal, type LearningGoalActivity, type LearningGoalCommand, type LearningGoalList,
+  activeLearningGoalLimit, learningGoalCommandSchema, learningGoalLimit, type LearningGoal, type LearningGoalActivity, type LearningGoalCommand,
+  type LearningGoalList,
 } from '../../contracts/learning-goal.js'
-import { inTransaction } from '../../storage/transaction.js'
+import type { ObjectDefinition } from '../definition.js'
+import { readProposal } from '../proposals.js'
 
 export type GoalRefusal = 'conflict' | 'missing' | 'limit' | 'invalid_proposal'
-type GoalOutcome = { kind: 'saved'; list: LearningGoalList } | { kind: GoalRefusal }
 
 export async function readLearningGoals(db: Pool | PoolClient, userId: string): Promise<LearningGoalList> {
   const { rows } = await db.query<Omit<LearningGoal, 'activity'> & { updatedAt: Date }>(`
@@ -82,16 +82,6 @@ export async function readActiveGoals(db: Pool | PoolClient, userId: string) {
   return rows
 }
 
-// A proposal can be accepted only from the user's own published reply that contains it.
-async function proposalExists(db: PoolClient, userId: string, proposal: { requestId: string; blockId: string }) {
-  const { rowCount } = await db.query(`
-    SELECT 1 FROM conversation_turns
-    WHERE user_id = $1 AND request_id = $2 AND status = 'complete'
-      AND reply_blocks @> jsonb_build_array(jsonb_build_object('kind', 'goal_proposal', 'id', $3::text))
-  `, [userId, proposal.requestId, proposal.blockId])
-  return !!rowCount
-}
-
 async function counts(db: PoolClient, userId: string, excluding: string | null) {
   const { rows: [row] } = await db.query<{ total: number; active: number }>(`
     SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'active')::int AS active
@@ -103,7 +93,7 @@ async function counts(db: PoolClient, userId: string, excluding: string | null) 
 async function create(db: PoolClient, userId: string, command: Extract<LearningGoalCommand, { operation: 'create' }>): Promise<GoalRefusal | null> {
   const { total, active } = await counts(db, userId, null)
   if (total >= learningGoalLimit || (command.status === 'active' && active >= activeLearningGoalLimit)) return 'limit'
-  if (command.proposal && !await proposalExists(db, userId, command.proposal)) return 'invalid_proposal'
+  if (command.proposal && !await readProposal(db, userId, 'goal_proposal', command.proposal)) return 'invalid_proposal'
   const inserted = await db.query(`
     INSERT INTO learning_goals (user_id, id, title, motivation, progress, status, proposal_request_id, proposal_block_id)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING
@@ -138,31 +128,21 @@ async function change(db: PoolClient, userId: string, command: Exclude<LearningG
   return null
 }
 
-function fingerprint(command: LearningGoalCommand) {
-  const { commandId: _commandId, ...details } = command
-  return createHash('sha256').update(JSON.stringify(details, Object.keys(details).sort())).digest('hex')
-}
-
-export function createLearningGoalService(pool: Pool) {
-  // A command runs once; replaying it returns the current list, and reusing its ID for other content is a conflict.
-  function run(userId: string, command: LearningGoalCommand): Promise<GoalOutcome> {
-    return inTransaction(pool, async db => {
-      await db.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId])
-      const { rows: [receipt] } = await db.query<{ matches: boolean }>(`
-        SELECT command_fingerprint = $3 AS matches FROM learning_goal_command_receipts WHERE user_id = $1 AND command_id = $2
-      `, [userId, command.commandId, fingerprint(command)])
-      if (receipt && !receipt.matches) return { kind: 'conflict' as const }
-      if (!receipt) {
-        const refusal = command.operation === 'create' ? await create(db, userId, command) : await change(db, userId, command)
-        if (refusal) return { kind: refusal }
-        await db.query(`
-          INSERT INTO learning_goal_command_receipts (user_id, command_id, command_fingerprint) VALUES ($1, $2, $3)
-        `, [userId, command.commandId, fingerprint(command)])
-      }
-      return { kind: 'saved' as const, list: await readLearningGoals(db, userId) }
-    })
-  }
-  return { read: (userId: string) => readLearningGoals(pool, userId), run }
+export const goalObject: ObjectDefinition<'goal', GoalRefusal> = {
+  type: 'goal',
+  schema: learningGoalCommandSchema,
+  invalid: '请检查目标的标题和说明。',
+  refusals: {
+    conflict: [409, '这个目标已在别处修改。请刷新后再试。'],
+    missing: [404, '找不到这个目标。请刷新目标列表。'],
+    limit: [409, `最多保存 ${learningGoalLimit} 个目标，同时进行中的最多 ${activeLearningGoalLimit} 个。请先暂停或完成一个。`],
+    invalid_proposal: [400, '找不到这条提议。请刷新对话后再试。'],
+  },
+  read: (db, userId) => readLearningGoals(db, userId),
+  async execute(db, userId, command) {
+    const refusal = command.operation === 'create' ? await create(db, userId, command) : await change(db, userId, command)
+    return refusal ?? { objectId: command.operation === 'create' ? command.commandId : command.id, result: null }
+  },
 }
 
 // Progress written for the user under a delegation. Only an active goal changes, and only when the text differs; the

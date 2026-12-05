@@ -8,6 +8,7 @@ import type { MaterialPrompt, ModelClient } from '../src/runtime/model.js'
 import { createTestUser, removeTestUser } from './fixtures/activity.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
+import { sendObjectCommand } from './fixtures/objects.js'
 
 const pool = useTestDatabase()
 
@@ -53,10 +54,10 @@ test('a discussion of the user\'s own material can be reviewed later in any conv
   assert.deepEqual({ ...invitation, reviewInvitationId: undefined },
     { reviewInvitationId: undefined, topic: '离心机开盖时机', sourceLabel: '实验室安全规程', conversationTitle: '离心机什么时候能开盖？' })
 
-  const accepted = await server.inject({ method: 'POST', url: '/api/conversation/review-invitations', headers: { cookie },
-    payload: { conversationId: elsewhere, commandId: randomUUID(), reviewInvitationId: invitation.reviewInvitationId, action: 'accept' } })
+  const accepted = await server.inject({ method: 'POST', url: '/api/reviews/commands', headers: { cookie },
+    payload: { operation: 'accept', conversationId: elsewhere, commandId: randomUUID(), reviewInvitationId: invitation.reviewInvitationId } })
   assert.equal(accepted.statusCode, 200, accepted.payload)
-  const reviewTurn = accepted.json<ConversationSnapshot>().turns.at(-1)!
+  const reviewTurn = (await snapshot(elsewhere)).turns.at(-1)!
   assert.equal(reviewTurn.kind, 'review_question')
   assert.deepEqual((await snapshot(lab)).turns.map(turn => turn.kind), ['user'], 'the question goes to the conversation that accepted it')
 
@@ -77,8 +78,8 @@ test('a discussion of the user\'s own material can be reviewed later in any conv
   await send(doomed, '配平有什么要求？', { materialSelection: { excerpt: rules } })
   time += 3 * 86_400_000
   assert.ok((await snapshot(doomed)).reviewInvitation, 'a later discussion schedules its own review')
-  const removed = await server.inject({ method: 'POST', url: `/api/conversations/${doomed}/commands`, headers: { cookie },
-    payload: { operation: 'delete', commandId: randomUUID() } })
+  const removed = await server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie },
+    payload: { operation: 'delete', commandId: randomUUID(), conversationId: doomed } })
   assert.equal(removed.statusCode, 200, removed.payload)
   assert.equal((await snapshot(elsewhere)).reviewInvitation, undefined, 'deleting the source conversation retires its review')
 })
@@ -111,11 +112,11 @@ test('answers record how well a point was recalled, set the next interval, and s
   const send = (messageText: string, extra: object = {}) => server.inject({
     method: 'POST', url: '/api/conversation', headers: { cookie }, payload: { conversationId, requestId: randomUUID(), messageText, ...extra },
   }).then(response => readConversationTurn(response.payload, String(response.headers['content-type'])))
-  const record = async () => (await server.inject({ url: '/api/learning-record', headers: { cookie } })).json<LearningRecord>()
+  const record = async () => (await server.inject({ url: '/api/reviews', headers: { cookie } })).json<LearningRecord>()
   const accept = async () => {
     const invitation = (await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>().reviewInvitation!
-    const accepted = await server.inject({ method: 'POST', url: '/api/conversation/review-invitations', headers: { cookie },
-      payload: { conversationId, commandId: randomUUID(), reviewInvitationId: invitation.reviewInvitationId, action: 'accept' } })
+    const accepted = await server.inject({ method: 'POST', url: '/api/reviews/commands', headers: { cookie },
+      payload: { operation: 'accept', conversationId, commandId: randomUUID(), reviewInvitationId: invitation.reviewInvitationId } })
     assert.equal(accepted.statusCode, 200, accepted.payload)
     return invitation.reviewInvitationId
   }
@@ -140,13 +141,13 @@ test('answers record how well a point was recalled, set the next interval, and s
   assert.equal(topic!.nextReviewAt, '2027-02-01T10:00:00.000Z', 'a recalled point may wait the full proposal')
 
   const other = await login(server, 'bob@example.test')
-  assert.ok(!(await server.inject({ url: '/api/learning-record', headers: { cookie: other } })).json<LearningRecord>().topics
+  assert.ok(!(await server.inject({ url: '/api/reviews', headers: { cookie: other } })).json<LearningRecord>().topics
     .some(item => item.originRequestId === origin.requestId), 'another user does not see this record')
-  const command = (payload: object) => server.inject({ method: 'POST', url: '/api/learning-record/commands', headers: { cookie }, payload })
+  const command = (payload: object) => sendObjectCommand(server, 'review', cookie, { commandId: randomUUID(), ...payload })
   assert.equal((await command({ operation: 'stop_topic', originRequestId: randomUUID() })).statusCode, 404)
   const stopped = await command({ operation: 'stop_topic', originRequestId: origin.requestId })
   assert.equal(stopped.statusCode, 200, stopped.payload)
-  assert.deepEqual(stopped.json<LearningRecord>().topics.map(item => [item.stopped, item.nextReviewAt]), [[true, null]])
+  assert.deepEqual((stopped.json() as LearningRecord).topics.map(item => [item.stopped, item.nextReviewAt]), [[true, null]])
   assert.deepEqual((await command({ operation: 'stop_topic', originRequestId: origin.requestId })).json(), stopped.json(), 'stopping again changes nothing')
   time = Date.parse('2027-03-01T10:00:00Z')
   assert.equal((await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>().reviewInvitation,
@@ -154,6 +155,6 @@ test('answers record how well a point was recalled, set the next interval, and s
 
   await pool.query('UPDATE users SET review_reminders_enabled = false WHERE id = $1', [user.id])
   assert.equal((await record()).remindersEnabled, false)
-  assert.equal((await command({ operation: 'resume_reminders' })).json<LearningRecord>().remindersEnabled, true)
+  assert.equal(((await command({ operation: 'resume_reminders' })).json() as LearningRecord).remindersEnabled, true)
   outcome = undefined
 })

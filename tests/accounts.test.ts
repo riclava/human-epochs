@@ -86,10 +86,11 @@ test('an account can be renamed, change its password, and be deleted with everyt
     payload: { conversationId: randomUUID(), requestId: randomUUID(), messageText: '讲讲原文', materialSelection } })
   const turnOf = async (response: Awaited<ReturnType<typeof send>>) => readConversationTurn(response.payload, String(response.headers['content-type']))
   const discussed = await turnOf(await send({ discussionVersion: course!.discussionVersion }))
-  const activity = await server.inject({ method: 'POST', url: `/api/conversation/${discussed.requestId}/activity`, headers: { cookie: phone } })
+  const activity = await server.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie: phone },
+    payload: { operation: 'start', commandId: randomUUID(), requestId: discussed.requestId } })
   assert.equal(activity.statusCode, 200, activity.payload)
   await turnOf(await send({ excerpt: { label: '笔记', text: '九点测得树荫下的气温为二十度，午后升到二十六度。' } }))
-  const remembered = await server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie: phone }, payload: {
+  const remembered = await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie: phone }, payload: {
     operation: 'remember', commandId: randomUUID(), kind: 'statement', body: '我在准备气象员考试。', topic: '', authorizedForTutoring: true, expiresAt: null,
   } })
   assert.equal(remembered.statusCode, 200, remembered.payload)

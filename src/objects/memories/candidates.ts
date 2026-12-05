@@ -46,28 +46,29 @@ export async function acceptCandidate(db: PoolClient, userId: string, command: A
       AND t.kind = 'user' AND t.status = 'complete'
     WHERE c.user_id = $1 AND c.id = $2 AND c.status = 'pending' FOR UPDATE OF c
   `, [userId, command.candidateId])
-  if (!candidate) return { kind: 'missing' } as const
+  if (!candidate) return 'missing' as const
   // The accepted record reuses the candidate ID, so both devices converge on one memory.
   const inserted = await db.query(`
     INSERT INTO personal_memories (user_id, id, kind, body, topic, authorized_for_tutoring, expires_at, source_request_id)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING
   `, [userId, command.candidateId, command.kind, command.body, command.topic, command.authorizedForTutoring,
     command.expiresAt, candidate.sourceRequestId])
-  if (!inserted.rowCount) return { kind: 'conflict' } as const
+  if (!inserted.rowCount) return 'conflict' as const
   await decide(db, userId, command.candidateId, 'accepted')
   return null
 }
 
 export async function rejectCandidate(db: PoolClient, userId: string, candidateId: string) {
-  return await decide(db, userId, candidateId, 'rejected') ? null : { kind: 'missing' } as const
+  return await decide(db, userId, candidateId, 'rejected') ? null : 'missing' as const
 }
 
 export async function setSuggestions(db: PoolClient, userId: string, enabled: boolean) {
   await db.query('UPDATE users SET memory_suggestions_enabled = $2 WHERE id = $1', [userId, enabled])
-  if (enabled) return
+  if (enabled) return null
   await db.query(`
     UPDATE personal_memory_extractions SET status = 'cancelled', lease_until = NULL
     WHERE user_id = $1 AND status = 'pending'
   `, [userId])
   await decide(db, userId, null, 'dismissed')
+  return null
 }

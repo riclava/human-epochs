@@ -10,6 +10,7 @@ import type { ModelClient } from '../src/runtime/model.js'
 import { createTestUser, removeTestUser } from './fixtures/activity.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
+import { sendObjectCommand } from './fixtures/objects.js'
 
 // Every user in this file talks in a conversation with this ID; each user gets their own conversation row.
 const conversationId = randomUUID()
@@ -45,7 +46,7 @@ test('memory candidates are confirmed by their owner and follow the current sour
   const desktop = await login(server, user.email)
   const phone = await login(server, user.email)
   const other = await login(server, 'bob@example.test')
-  const change = (cookie: string, payload: object) => server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie }, payload })
+  const change = (cookie: string, payload: object) => sendObjectCommand(server, 'memory', cookie, payload)
   const snapshot = async (cookie: string): Promise<ConversationSnapshot> =>
     (await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json()
   const jobs = () => pool.query('SELECT status, attempt FROM personal_memory_extractions WHERE user_id = $1 ORDER BY status', [user.id])
@@ -168,8 +169,7 @@ test('guided replies do not queue memory extraction', async t => {
   const server = createApp(pool, null)
   t.after(() => server.close())
   const cookie = await login(server, user.email)
-  const enable = await server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie },
-    payload: { operation: 'set_suggestions', commandId: randomUUID(), enabled: true } })
+  const enable = await sendObjectCommand(server, 'memory', cookie, { operation: 'set_suggestions', commandId: randomUUID(), enabled: true })
   assert.equal(enable.statusCode, 200, enable.payload)
   await send(server, cookie, '我想学会看星图。')
   assert.equal((await pool.query('SELECT 1 FROM personal_memory_extractions WHERE user_id = $1', [user.id])).rowCount, 0)

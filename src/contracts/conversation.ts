@@ -249,25 +249,12 @@ export interface ReviewInvitation {
   conversationTitle: string | null
 }
 
-const reviewCommandFields = {
-  conversationId: z.uuid().toLowerCase(), commandId: z.uuid().toLowerCase(), reviewInvitationId: z.uuid().toLowerCase(),
-}
-export const reviewInvitationCommandSchema = z.union([
-  z.strictObject({ ...reviewCommandFields, action: z.enum(['accept', 'later', 'stop']) }),
-  // Moves a review that is waiting, as an Agent proposal in the user's reply suggested.
-  z.strictObject({
-    ...reviewCommandFields, action: z.literal('reschedule'), afterDays: z.int().min(1).max(30),
-    proposal: z.strictObject({ requestId: z.uuid().toLowerCase(), blockId: z.uuid().toLowerCase() }),
-  }),
-])
-export type ReviewInvitationCommand = z.infer<typeof reviewInvitationCommandSchema>
-// What the invitation card itself offers.
-export type ReviewInvitationAnswer = Exclude<ReviewInvitationCommand['action'], 'reschedule'>
-
 export interface ConversationListItem {
   conversationId: string
   title: string
   updatedAt: string
+  // The learning goal it belongs to.
+  goalId: string | null
 }
 
 export interface ConversationList {
@@ -283,12 +270,12 @@ export function conversationTitle(text: string) {
   return characters.length > conversationTitleLimit ? characters.slice(0, conversationTitleLimit - 1).join('') + '…' : line
 }
 
-// Rename and delete carry a stable command ID. A replayed command returns the current list without acting again.
+const conversationCommandFields = { commandId: requestId, conversationId: requestId }
 export const conversationCommandSchema = z.discriminatedUnion('operation', [
-  z.strictObject({ operation: z.literal('rename'), commandId: z.uuid().toLowerCase(), title: clean(conversationTitleLimit) }),
-  z.strictObject({ operation: z.literal('delete'), commandId: z.uuid().toLowerCase() }),
+  z.strictObject({ operation: z.literal('rename'), ...conversationCommandFields, title: clean(conversationTitleLimit) }),
+  z.strictObject({ operation: z.literal('delete'), ...conversationCommandFields }),
   // Puts the conversation under one of the user's learning goals, or under none.
-  z.strictObject({ operation: z.literal('set_goal'), commandId: z.uuid().toLowerCase(), goalId: z.uuid().toLowerCase().nullable() }),
+  z.strictObject({ operation: z.literal('set_goal'), ...conversationCommandFields, goalId: requestId.nullable() }),
 ])
 export type ConversationCommand = z.infer<typeof conversationCommandSchema>
 

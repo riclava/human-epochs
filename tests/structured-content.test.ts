@@ -280,8 +280,8 @@ test('a long document is stored once, read by search and parts, and stays in the
   assert.ok(sizes.rows.every(row => row.size < 2_000), 'turns keep a reference, not a copy of the document')
   assert.equal((await pool.query(`SELECT 1 FROM materials WHERE user_id = $1`, [user.id])).rowCount, 1)
 
-  const removed = await server.inject({ method: 'POST', url: `/api/conversations/${conversation}/commands`, headers: { cookie },
-    payload: { operation: 'delete', commandId: randomUUID() } })
+  const removed = await server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie },
+    payload: { operation: 'delete', commandId: randomUUID(), conversationId: conversation } })
   assert.equal(removed.statusCode, 200, removed.payload)
   const library = (await server.inject({ url: '/api/materials', headers: { cookie } })).json<MaterialLibrary>()
   assert.deepEqual(library.materials.map(item => [item.label, item.length, item.conversations]), [[book.label, book.text.length, 0]],

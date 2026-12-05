@@ -2,11 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
 import { conversationTitleLimit } from '../../../src/contracts/conversation'
 import type { ConversationList, ConversationListItem } from '../../../src/contracts/conversation'
-import { HttpError, request } from './api'
+import { HttpError } from './api'
+import { sendCommand, useCommandIds, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
-
-type Unsent = { operation: 'rename'; title: string } | { operation: 'delete' }
-type Pending = { key: string; commandId: string }
 
 const failures = {
   missing: '这个对话已不存在。列表已更新。',
@@ -32,7 +30,7 @@ export function ConversationListPanel({ userId, items, loaded, error, currentId,
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState('')
   const [status, setStatus] = useState('')
-  const pending = useRef<Pending | null>(null)
+  const commandIds = useCommandIds()
   const dialog = useRef<HTMLDialogElement>(null)
   const toggles = useRef(new Map<string, HTMLButtonElement>())
   const startButton = useRef<HTMLButtonElement>(null)
@@ -48,25 +46,20 @@ export function ConversationListPanel({ userId, items, loaded, error, currentId,
   }, [renaming])
 
   // A retried command reuses its ID, so a lost response cannot rename or delete twice.
-  async function run(conversationId: string, command: Unsent) {
+  async function run(command: Unsent<'conversation'>) {
     if (saving) return false
-    const key = JSON.stringify([conversationId, command])
-    const commandId = pending.current?.key === key ? pending.current.commandId : crypto.randomUUID()
-    pending.current = { key, commandId }
+    const taken = commandIds.take(command)
     setSaving(true)
     setFailure('')
     try {
-      const response = await request(`/conversations/${conversationId}/commands`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-        body: JSON.stringify({ ...command, commandId }),
-      })
-      pending.current = null
-      onReplace(await response.json())
+      const { view } = await sendCommand('conversation', userId, { ...command, commandId: taken.id })
+      taken.settle()
+      onReplace(view)
       return true
     } catch (cause) {
       if (cause instanceof HttpError && cause.status === 401) onUnauthorized()
       else if (cause instanceof HttpError && (cause.status === 404 || cause.status === 409)) {
-        pending.current = null
+        taken.settle()
         setFailure(failures.missing)
         onRefresh()
       } else setFailure(failures.network)
@@ -80,7 +73,7 @@ export function ConversationListPanel({ userId, items, loaded, error, currentId,
     event.preventDefault()
     const title = String(new FormData(event.currentTarget).get('title')).trim()
     if (!title || title === item.title) { setRenaming(null); return }
-    if (await run(item.conversationId, { operation: 'rename', title })) {
+    if (await run({ operation: 'rename', conversationId: item.conversationId, title })) {
       setRenaming(null)
       setActionsFor(null)
       setStatus('已重命名对话。')
@@ -91,7 +84,7 @@ export function ConversationListPanel({ userId, items, loaded, error, currentId,
   async function remove() {
     if (!deleting) return
     const target = deleting
-    if (!await run(target.conversationId, { operation: 'delete' })) return
+    if (!await run({ operation: 'delete', conversationId: target.conversationId })) return
     removed.current = true
     dialog.current?.close()
     setActionsFor(null)

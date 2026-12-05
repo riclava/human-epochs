@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import type { ConversationSource, ReviewInvitationCommand, ReviewInvitation } from "../../contracts/conversation.js";
+import type { ConversationSource, ReviewInvitation } from "../../contracts/conversation.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
 import type { ReviewProposal } from "./proposal.js";
 
@@ -94,89 +94,47 @@ export async function scheduleReviewInvitation(
   `, [userId, evidenceId, originRequestId, dueAt, proposal]);
 }
 
-type CommandResult = "done" | "conflict" | "missing";
-type RescheduleCommand = Extract<ReviewInvitationCommand, { action: "reschedule" }>;
-
-// A reschedule the user confirmed from a proposal in their own reply. Its receipt names the proposal, so a replay is
-// recognised and every device marks the proposal as done.
-async function reschedule(db: PoolClient, userId: string, command: RescheduleCommand, now: Date): Promise<CommandResult> {
-  const { commandId, reviewInvitationId, afterDays, proposal } = command;
-  const { rows: [receipt] } = await db.query<{ matches: boolean }>(`
-    SELECT review_invitation_id = $3 AND proposal_block_id = $4 AS matches FROM review_invitation_command_receipts
-    WHERE user_id = $1 AND command_id = $2
-  `, [userId, commandId, reviewInvitationId, proposal.blockId]);
-  if (receipt) return receipt.matches ? "done" : "conflict";
-  const { rowCount: proposed } = await db.query(`
-    SELECT 1 FROM conversation_turns WHERE user_id = $1 AND request_id = $2 AND status = 'complete'
-      AND reply_blocks @> jsonb_build_array(jsonb_build_object('kind', 'review_schedule_proposal', 'id', $3::text,
-        'reviewInvitationId', $4::text, 'afterDays', $5::int))
-  `, [userId, proposal.requestId, proposal.blockId, reviewInvitationId, afterDays]);
-  if (!proposed) return "missing";
-  if (!await moveReviewInvitation(db, userId, reviewInvitationId, new Date(now.getTime() + afterDays * 86_400_000))) return "missing";
-  await db.query(`
-    INSERT INTO review_invitation_command_receipts (user_id, command_id, review_invitation_id, action, proposal_block_id)
-    VALUES ($1, $2, $3, 'reschedule', $4)
-  `, [userId, commandId, reviewInvitationId, proposal.blockId]);
-  return "done";
-}
-
-// Reschedule proposals among these blocks that the user confirmed.
+// Reschedule proposals among these blocks that the user confirmed. The confirming command names the proposal in its
+// receipt, so every device marks it as done.
 export async function readConfirmedReschedules(db: PoolClient, userId: string, blockIds: string[]) {
   const { rows } = await db.query<{ blockId: string }>(`
-    SELECT proposal_block_id AS "blockId" FROM review_invitation_command_receipts WHERE user_id = $1 AND proposal_block_id = ANY($2::uuid[])
+    SELECT result->>'proposalBlockId' AS "blockId" FROM command_receipts
+    WHERE user_id = $1 AND object_type = 'review' AND result ? 'proposalBlockId' AND result->>'proposalBlockId' = ANY($2::text[])
   `, [userId, blockIds]);
   return rows.map(row => row.blockId);
 }
 
-export async function applyReviewInvitationCommand(
-  db: PoolClient, userId: string, command: ReviewInvitationCommand, now: Date,
-  publishQuestion: (reviewInvitationId: string, question: string) => Promise<boolean>,
-): Promise<CommandResult> {
-  const { reviewInvitationId, commandId, action } = command;
-  if (command.action === "reschedule") return reschedule(db, userId, command, now);
-  const { rows: [receipt] } = await db.query<{ matches: boolean }>(`
-    SELECT review_invitation_id = $3 AND action = $4 AS matches FROM review_invitation_command_receipts
-    WHERE user_id = $1 AND command_id = $2
-  `, [userId, commandId, reviewInvitationId, action]);
-  if (receipt) return receipt.matches ? "done" : "conflict";
+type Invitation = { due: boolean; cancelled: boolean; questionRequestId: string | null };
 
-  const { rows: [invitation] } = await db.query<{ due: boolean; cancelled: boolean; questionRequestId: string | null }>(`
+// Answers a due invitation: `later` asks again in a day, `accept` publishes its question under the command ID. An
+// invitation another device already accepted answers with that question.
+export async function answerReviewInvitation(
+  db: PoolClient, userId: string, { operation, reviewInvitationId, commandId }: { operation: "accept" | "later"; reviewInvitationId: string; commandId: string },
+  now: Date, publishQuestion: (question: string) => Promise<boolean>,
+): Promise<"missing" | "conflict" | { questionRequestId: string } | null> {
+  const { rows: [invitation] } = await db.query<Invitation>(`
     SELECT due_at <= $3 AS due, cancelled, question_request_id AS "questionRequestId"
     FROM review_invitations WHERE user_id = $1 AND id = $2
   `, [userId, reviewInvitationId, now]);
   if (!invitation) return "missing";
-  const result = await updateInvitation(db, userId, command, invitation, now, publishQuestion);
-  if (result === false) return "conflict";
-  await db.query(`
-    INSERT INTO review_invitation_command_receipts (user_id, command_id, review_invitation_id, action, question_request_id)
-    VALUES ($1, $2, $3, $4, $5)
-  `, [userId, commandId, reviewInvitationId, action, result]);
-  return "done";
+  if (operation === "accept" && invitation.questionRequestId) return { questionRequestId: invitation.questionRequestId };
+  if (!invitation.due || invitation.cancelled || invitation.questionRequestId) return "conflict";
+  const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
+  if (!review) return "conflict";
+  const params = [userId, reviewInvitationId];
+  if (operation === "later") {
+    await db.query("UPDATE review_invitations SET due_at = $3 WHERE user_id = $1 AND id = $2", [...params, new Date(now.getTime() + 86_400_000)]);
+    return null;
+  }
+  if (!await publishQuestion(review.proposal.question)) return "conflict";
+  await db.query("UPDATE review_invitations SET question_request_id = $3 WHERE user_id = $1 AND id = $2", [...params, commandId]);
+  return { questionRequestId: commandId };
 }
 
-async function updateInvitation(
-  db: PoolClient, userId: string, { action, reviewInvitationId, commandId }: Exclude<ReviewInvitationCommand, { action: "reschedule" }>,
-  invitation: { due: boolean; cancelled: boolean; questionRequestId: string | null }, now: Date,
-  publishQuestion: (reviewInvitationId: string, question: string) => Promise<boolean>,
-) {
-  const params = [userId, reviewInvitationId];
-  if (action === "stop") {
-    await db.query('UPDATE users SET review_reminders_enabled = false WHERE id = $1', [userId]);
-    await db.query('UPDATE review_invitations SET cancelled = true WHERE user_id = $1 AND question_request_id IS NULL AND NOT cancelled', [userId]);
-    return null;
-  }
-  if (action === "accept" && invitation.questionRequestId) return invitation.questionRequestId;
-  if (!invitation.due || invitation.cancelled || invitation.questionRequestId) return false;
-  const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
-  if (!review) return false;
-  if (action === "later") {
-    await db.query('UPDATE review_invitations SET due_at = $3 WHERE user_id = $1 AND id = $2',
-      [...params, new Date(now.getTime() + 86_400_000)]);
-    return null;
-  }
-  if (!await publishQuestion(reviewInvitationId, review.proposal.question)) return false;
-  await db.query('UPDATE review_invitations SET question_request_id = $3 WHERE user_id = $1 AND id = $2', [...params, commandId]);
-  return commandId;
+// Turns reminders off: the waiting invitation is cancelled and no new one is offered until they are turned on again.
+export async function stopReviewReminders(db: PoolClient, userId: string) {
+  await db.query("UPDATE users SET review_reminders_enabled = false WHERE id = $1", [userId]);
+  await db.query("UPDATE review_invitations SET cancelled = true WHERE user_id = $1 AND question_request_id IS NULL AND NOT cancelled", [userId]);
 }
 
 // Moves a review that has not been asked yet to a new due time, and returns the old one. A moved review is announced

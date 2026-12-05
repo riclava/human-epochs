@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import type { ConversationCommand, ConversationProgress, ConversationSnapshot, ConversationTurn, ReviewInvitationCommand, SendConversationCommand, UserConversationTurn } from "../../contracts/conversation.js";
+import type { ConversationProgress, ConversationSnapshot, ConversationTurn, SendConversationCommand, UserConversationTurn } from "../../contracts/conversation.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
 import { readConfirmedReschedules, readDueReviewInvitation } from "../../objects/reviews/invitations.js";
 import type { ObserveRun } from "../../runtime/diagnostics.js";
@@ -10,9 +10,8 @@ import type { createAgentSettingsService } from "../agent-settings.js";
 import { readDelegatedProposals } from "../../objects/delegations/delegations.js";
 import { readPersonalMemories } from "../../objects/memories/memories.js";
 import { loadContext } from "./context.js";
-import { isDeletedConversation, listConversations, readConversationHeading, runConversationCommand } from "../../objects/conversations/conversations.js";
+import { isDeletedConversation, readConversationHeading } from "../../objects/conversations/conversations.js";
 import { listMaterials } from "./materials.js";
-import { runReviewInvitationCommand } from "../../objects/reviews/review-invitations.js";
 import { isActiveAttempt, publishTurn, readTurns, receiveTurn, stopActiveTurn, type TurnMemory } from "./turns.js";
 
 type PreparedTurn =
@@ -135,9 +134,5 @@ export function createConversationService(
       ...(starter ? { starter: { discussionVersion: starter.discussionVersion, title: starter.title, question: starter.question } } : {}) };
   }
 
-  return { prepareTurn, stopTurn, readSnapshot, listMaterials, listConversations: (userId: string) => listConversations(pool, userId),
-    runConversationCommand: (userId: string, conversationId: string, command: ConversationCommand) =>
-      runConversationCommand(pool, userId, conversationId, command),
-    applyReviewInvitationCommand: (userId: string, command: ReviewInvitationCommand) => runReviewInvitationCommand(pool, userId, command, now()),
-  };
+  return { prepareTurn, stopTurn, readSnapshot, listMaterials };
 }

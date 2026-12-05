@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import type { LearningCommand, LearningRecord, LearningTopic, ReviewResult } from "../../contracts/learning.js";
+import type { LearningRecord, LearningTopic, ReviewResult } from "../../contracts/learning.js";
 import { reviewSourceAvailable, type SavedSource } from "./invitations.js";
 import type { ReviewOutcome, ReviewProposal } from "./proposal.js";
 
@@ -76,23 +76,24 @@ export async function readLearningRecord(db: Pool | PoolClient, userId: string):
   return { remindersEnabled: user?.enabled === true, topics: ordered };
 }
 
-// Stopping a topic cancels its pending invitation and keeps later proposals from it unscheduled.
-// Resuming reminders turns invitations back on for every topic that is not stopped.
-export async function applyLearningCommand(db: PoolClient, userId: string, command: LearningCommand) {
-  if (command.operation === "resume_reminders") {
-    await db.query("UPDATE users SET review_reminders_enabled = true WHERE id = $1", [userId]);
-    return true;
-  }
+// Stopping a topic cancels its pending invitation and keeps later proposals from it unscheduled. Stopping twice
+// changes nothing.
+export async function stopReviewTopic(db: PoolClient, userId: string, originRequestId: string) {
   const { rowCount } = await db.query(
-    "SELECT 1 FROM review_invitations WHERE user_id = $1 AND origin_request_id = $2", [userId, command.originRequestId],
+    "SELECT 1 FROM review_invitations WHERE user_id = $1 AND origin_request_id = $2", [userId, originRequestId],
   );
   if (!rowCount) return false;
   await db.query(`
     INSERT INTO review_topic_stops (user_id, origin_request_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
-  `, [userId, command.originRequestId]);
+  `, [userId, originRequestId]);
   await db.query(`
     UPDATE review_invitations SET cancelled = true
     WHERE user_id = $1 AND origin_request_id = $2 AND question_request_id IS NULL AND NOT cancelled
-  `, [userId, command.originRequestId]);
+  `, [userId, originRequestId]);
   return true;
+}
+
+// Turns invitations back on for every topic that is not stopped.
+export async function resumeReviewReminders(db: PoolClient, userId: string) {
+  await db.query("UPDATE users SET review_reminders_enabled = true WHERE id = $1", [userId]);
 }

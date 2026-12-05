@@ -7,16 +7,11 @@ import { z } from "zod";
 import type { Pool } from "pg";
 import type { createAuthService } from "../app/auth.js";
 import type { User } from "../contracts/session.js";
-import type { createActivityService } from "../objects/activities/service.js";
 import type { createAgentSettingsService } from "../app/agent-settings.js";
 import type { createConversationService } from "../app/conversation/service.js";
-import type { createPersonalMemoryService } from "../objects/memories/memories.js";
-import type { createLearningService } from "../objects/reviews/service.js";
-import type { createMaterialLibrary } from "../objects/materials/materials.js";
-import type { createLearningGoalService } from "../objects/goals/goals.js";
-import { registerLearningGoals } from "./learning-goals.js";
-import { registerDelegations } from "./delegations.js";
-import type { createDelegationService } from "../objects/delegations/delegations.js";
+import type { ObjectContext } from "../objects/definition.js";
+import type { createWebPageImport } from "../objects/materials/materials.js";
+import { registerObjects } from "./objects.js";
 import { registerConversationSearch } from "./conversation-search.js";
 import { registerToday } from "./today.js";
 import { registerPush } from "./push.js";
@@ -26,9 +21,8 @@ import type { createAccountRecovery } from "../app/account-recovery.js";
 import { registerActivities } from "./activities.js";
 import { registerAgentSettings } from "./agent-settings.js";
 import { registerConversation } from "./conversation.js";
-import { registerPersonalMemories } from "./personal-memories.js";
-import { registerLearningRecord } from "./learning-record.js";
-import { registerMaterialLibrary } from "./material-library.js";
+import { registerMemorySource } from "./personal-memories.js";
+import { registerWebPageImport } from "./material-library.js";
 import { createRateLimit } from "../app/rate-limit.js";
 import { addSecurityHeaders } from "./security.js";
 import { registerAccountCommands, registerSignUp, sessionCookie, setSessionCookie, type RegistrationPolicy } from "./accounts.js";
@@ -47,14 +41,11 @@ const loginSchema = z.strictObject({
 interface HttpServices {
   auth: ReturnType<typeof createAuthService>;
   conversation: ReturnType<typeof createConversationService>;
-  activities: ReturnType<typeof createActivityService>;
   settings: ReturnType<typeof createAgentSettingsService>;
-  personalMemories: ReturnType<typeof createPersonalMemoryService>;
-  learning: ReturnType<typeof createLearningService>;
-  materials: ReturnType<typeof createMaterialLibrary>;
-  goals: ReturnType<typeof createLearningGoalService>;
-  delegations: ReturnType<typeof createDelegationService>;
-  // The database, for routes that read it directly: health, accounts, export and search.
+  importWebPage: ReturnType<typeof createWebPageImport>;
+  // What the learning objects need from the deployment.
+  objects: ObjectContext;
+  // The database, for the object routes and the ones that read it directly: health, accounts, export and search.
   pool: Pool;
   registration: RegistrationPolicy;
   recovery: ReturnType<typeof createAccountRecovery>;
@@ -78,7 +69,7 @@ const signInFailures = () => ({
 });
 
 export function createHttpApp(
-  { auth, conversation, activities, settings, personalMemories, learning, materials, goals, delegations, pool, registration, recovery, now, push }: HttpServices,
+  { auth, conversation, settings, importWebPage, objects, pool, registration, recovery, now, push }: HttpServices,
   { logger = false, trustProxy = false, production = false }: HttpOptions = {},
 ) {
   // A hop count trusts that many proxies nearest the server.
@@ -139,14 +130,12 @@ export function createHttpApp(
         }
       });
       authenticated.get("/session", async request => ({ user: request.user! }));
-      registerConversation(authenticated, conversation, activities);
-      registerActivities(authenticated, activities);
+      registerObjects(authenticated, pool, objects);
+      registerConversation(authenticated, conversation);
+      registerActivities(authenticated, pool);
       registerAgentSettings(authenticated, settings);
-      registerPersonalMemories(authenticated, personalMemories);
-      registerLearningRecord(authenticated, learning);
-      registerMaterialLibrary(authenticated, materials);
-      registerLearningGoals(authenticated, goals);
-      registerDelegations(authenticated, delegations);
+      registerMemorySource(authenticated, pool);
+      registerWebPageImport(authenticated, importWebPage);
       registerConversationSearch(authenticated, pool);
       registerToday(authenticated, pool, now);
       registerPush(authenticated, push);

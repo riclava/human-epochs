@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { UserConversationTurn } from '../../../src/contracts/conversation'
 import { personalMemoryBodyLimit } from '../../../src/contracts/personal-memory'
 import type { PersonalMemoryCandidate, PersonalMemoryCommand, PersonalMemorySnapshot, PersonalMemory } from '../../../src/contracts/personal-memory'
+import type { CommandResponse } from '../../../src/contracts/objects'
 import { HttpError, request } from './api'
 import { kindLabel, MemoryForm, type MemoryDetails } from './MemoryForm'
 
@@ -70,11 +71,11 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
     setError('')
     setStatus('')
     try {
-      const response = await request('/personal-memories', {
+      const response = await request('/personal-memories/commands', {
         method: 'POST', headers: { 'X-User-Id': userId, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...command, commandId }), signal: controller.signal,
       })
-      const snapshot: PersonalMemorySnapshot = await response.json()
+      const { view: snapshot } = await response.json() as CommandResponse<'memory'>
       if (controller.signal.aborted) return
       pending.current = null
       setEditing(null)

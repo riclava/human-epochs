@@ -2,9 +2,10 @@ import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   delegableMemoryKinds, delegationActionLabels, delegationActions, delegationLimits, memoryKindLabels,
-  type DelegableMemoryKind, type DelegationAction, type DelegationCommand, type DelegationGrant, type DelegationView,
+  type DelegableMemoryKind, type DelegationAction, type DelegationGrant, type DelegationView,
 } from '../../../src/contracts/delegation'
 import type { LearningGoal } from '../../../src/contracts/learning-goal'
+import type { Unsent } from './objects-client'
 
 const objectHelp: Record<DelegationAction, string> = {
   goal_progress: '你在归入这个目标的对话里学会新东西时，Agent 直接写进「目前进展」。',
@@ -29,7 +30,7 @@ export const readPeriod = (form: FormData) => ({ days: Number(form.get('days')),
 export function DelegationGrantForm({ view, goals, run }: {
   view: DelegationView
   goals: LearningGoal[] | null
-  run: (command: DelegationCommand) => Promise<string | null>
+  run: (command: Unsent<'delegation'>) => Promise<string | null>
 }) {
   const id = useId()
   const [action, setAction] = useState<DelegationAction>('goal_progress')
@@ -53,7 +54,7 @@ export function DelegationGrantForm({ view, goals, run }: {
     setBusy(true)
     setError('')
     setDone('')
-    const problem = await run({ operation: 'grant', commandId: crypto.randomUUID(), grant })
+    const problem = await run({ operation: 'grant', grant })
     setBusy(false)
     if (problem) { setError(problem); return }
     setDone(`已授权：${delegationActionLabels[action]}。`)

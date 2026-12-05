@@ -44,11 +44,11 @@ test('a recalled review answer in a goal conversation proposes progress for that
   const reviewed = async (inGoal: boolean, text: string) => {
     const conversationId = randomUUID()
     await send(conversationId, '冷锋过境会怎样？', { materialSelection: { excerpt: notes } })
-    if (inGoal) await post(`/api/conversations/${conversationId}/commands`, { operation: 'set_goal', commandId: randomUUID(), goalId })
+    if (inGoal) await post('/api/conversations/commands', { operation: 'set_goal', commandId: randomUUID(), conversationId, goalId })
     time += 49 * 3_600_000
     const snapshot = (await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>()
     const reviewInvitationId = snapshot.reviewInvitation!.reviewInvitationId
-    await post('/api/conversation/review-invitations', { conversationId, action: 'accept', reviewInvitationId, commandId: randomUUID() })
+    await post('/api/reviews/commands', { operation: 'accept', conversationId, reviewInvitationId, commandId: randomUUID() })
     return send(conversationId, text, { reviewInvitationId })
   }
 

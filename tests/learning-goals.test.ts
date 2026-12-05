@@ -50,13 +50,13 @@ test('goals are changed by receipted commands, within their limits, and only by 
   const commandId = randomUUID()
   const created = await run({ operation: 'create', commandId, ...goal })
   assert.equal(created.statusCode, 200, created.payload)
-  const [saved] = created.json<LearningGoalList>().goals
+  const [saved] = created.json<{ view: LearningGoalList }>().view.goals
   assert.deepEqual({ id: saved!.id, revision: saved!.revision, title: saved!.title, proposal: saved!.proposalBlockId }, { id: commandId, revision: 1, title: goal.title, proposal: null })
-  assert.equal((await run({ operation: 'create', commandId, ...goal })).json<LearningGoalList>().goals.length, 1, 'a replay creates nothing')
+  assert.equal((await run({ operation: 'create', commandId, ...goal })).json<{ view: LearningGoalList }>().view.goals.length, 1, 'a replay creates nothing')
   assert.equal((await run({ operation: 'create', commandId, ...goal, title: '别的' })).statusCode, 409, 'a reused ID with other content conflicts')
 
   const update = { operation: 'update', id: commandId, expectedRevision: 1, ...goal, progress: '认识了等压线', status: 'paused' }
-  assert.equal((await run({ ...update, commandId: randomUUID() })).json<LearningGoalList>().goals[0]!.progress, '认识了等压线')
+  assert.equal((await run({ ...update, commandId: randomUUID() })).json<{ view: LearningGoalList }>().view.goals[0]!.progress, '认识了等压线')
   assert.equal((await run({ ...update, commandId: randomUUID() })).statusCode, 409, 'a stale revision conflicts')
   assert.equal((await run({ ...update, commandId: randomUUID(), title: '  ' })).statusCode, 400)
 
@@ -71,7 +71,7 @@ test('goals are changed by receipted commands, within their limits, and only by 
   assert.deepEqual((await server.inject({ url: '/api/learning-goals', headers: { cookie: other } })).json(), { goals: [] })
   assert.equal((await run({ operation: 'delete', commandId: randomUUID(), id: commandId, expectedRevision: 2 }, other)).statusCode, 404)
   const removed = await run({ operation: 'delete', commandId: randomUUID(), id: commandId, expectedRevision: 2 })
-  assert.equal(removed.json<LearningGoalList>().goals.some(item => item.id === commandId), false)
+  assert.equal(removed.json<{ view: LearningGoalList }>().view.goals.some(item => item.id === commandId), false)
   const listed = (await server.inject({ url: '/api/learning-goals', headers: { cookie } })).json<LearningGoalList>().goals
   assert.deepEqual(listed.map(item => item.status), ['active', 'active', 'active', 'active', 'active', 'paused'], 'active goals come first')
 })
@@ -111,7 +111,7 @@ test('the Agent proposes a goal, the user accepts it once, and active goals reac
   assert.equal((await accept(first.requestId, block.id, await login(server, 'bob@example.test'))).statusCode, 400, 'another user cannot accept it')
   const accepted = await accept(first.requestId, block.id)
   assert.equal(accepted.statusCode, 200, accepted.payload)
-  assert.equal(accepted.json<LearningGoalList>().goals[0]!.proposalBlockId, block.id)
+  assert.equal(accepted.json<{ view: LearningGoalList }>().view.goals[0]!.proposalBlockId, block.id)
   assert.equal((await accept(first.requestId, block.id)).statusCode, 409, 'one proposal makes one goal')
   await run({ operation: 'create', commandId: randomUUID(), title: '学吉他', motivation: '', progress: '', status: 'paused' })
 

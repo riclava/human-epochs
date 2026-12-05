@@ -1,16 +1,16 @@
-import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  delegationLimits, type Delegation, type DelegationAction, type DelegationCommand, type DelegationExecution, type DelegationState, type DelegationView,
+  delegationCommandSchema, delegationLimits, type Delegation, type DelegationAction, type DelegationCommand, type DelegationExecution,
+  type DelegationState, type DelegationView,
 } from "../../contracts/delegation.js";
-import { moveReviewInvitation } from "../reviews/invitations.js";
-import { inTransaction } from "../../storage/transaction.js";
+import type { ObjectDefinition } from "../definition.js";
 import { restoreGoalProgress } from "../goals/goals.js";
 import { forgetPersonalMemory } from "../memories/memories.js";
+import { readProposal } from "../proposals.js";
+import { moveReviewInvitation } from "../reviews/invitations.js";
 
 export type DelegationRefusal =
   | "conflict" | "missing" | "limit" | "invalid_proposal" | "email_unavailable" | "below_used" | "revoked" | "changed" | "not_undoable";
-type Outcome = { kind: "saved"; view: DelegationView } | { kind: DelegationRefusal };
 type GrantCommand = Extract<DelegationCommand, { operation: "grant" }>;
 
 const executionLimit = 50;
@@ -80,12 +80,8 @@ async function readExecutions(db: Pool | PoolClient, userId: string): Promise<De
 async function proposalMatches(db: PoolClient, userId: string, command: GrantCommand) {
   if (!command.proposal) return true;
   const { grant } = command;
-  const { rowCount } = await db.query(`
-    SELECT 1 FROM conversation_turns, jsonb_array_elements(reply_blocks) AS block
-    WHERE user_id = $1 AND request_id = $2 AND status = 'complete' AND block->>'kind' = 'delegation_proposal'
-      AND block->>'id' = $3 AND block->>'action' = $4 AND ($5::text IS NULL OR block->>'goalId' = $5)
-  `, [userId, command.proposal.requestId, command.proposal.blockId, grant.action, "goalId" in grant ? grant.goalId : null]);
-  return !!rowCount;
+  const block = await readProposal(db, userId, "delegation_proposal", command.proposal);
+  return !!block && block.action === grant.action && (!("goalId" in grant) || block.goalId === grant.goalId);
 }
 
 async function grant(db: PoolClient, userId: string, command: GrantCommand, now: Date, emailAvailable: boolean): Promise<DelegationRefusal | null> {
@@ -158,44 +154,44 @@ async function undo(db: PoolClient, userId: string, command: Extract<DelegationC
   return null;
 }
 
-function fingerprint(command: DelegationCommand) {
-  const { commandId: _commandId, ...details } = command;
-  return createHash("sha256").update(JSON.stringify(details, (_key, value) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)).digest("hex");
+async function readDelegationView(db: Pool | PoolClient, userId: string, now: Date, emailAvailable: boolean): Promise<DelegationView> {
+  const { rows: [user] } = await db.query<{ email: string | null }>(
+    "SELECT CASE WHEN email_verified_at IS NOT NULL THEN email END AS email FROM users WHERE id = $1", [userId]);
+  return { delegations: await readDelegations(db, userId, now), executions: await readExecutions(db, userId),
+    emailAvailable, confirmedEmail: user?.email ?? null };
 }
 
-export function createDelegationService(pool: Pool, { emailAvailable, now = () => new Date() }: { emailAvailable: boolean; now?: () => Date }) {
-  async function view(db: Pool | PoolClient, userId: string): Promise<DelegationView> {
-    const { rows: [user] } = await db.query<{ email: string | null }>(
-      "SELECT CASE WHEN email_verified_at IS NOT NULL THEN email END AS email FROM users WHERE id = $1", [userId]);
-    return { delegations: await readDelegations(db, userId, now()), executions: await readExecutions(db, userId),
-      emailAvailable, confirmedEmail: user?.email ?? null };
+function objectOf(command: DelegationCommand) {
+  switch (command.operation) {
+    case "grant": return command.commandId;
+    case "undo": return command.operationId;
+    default: return command.id;
   }
-
-  // A command runs once; replaying it returns the current view, and reusing its ID for other content is a conflict.
-  function run(userId: string, command: DelegationCommand): Promise<Outcome> {
-    return inTransaction(pool, async db => {
-      await db.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
-      const { rows: [receipt] } = await db.query<{ matches: boolean }>(`
-        SELECT command_fingerprint = $3 AS matches FROM delegation_command_receipts WHERE user_id = $1 AND command_id = $2
-      `, [userId, command.commandId, fingerprint(command)]);
-      if (receipt && !receipt.matches) return { kind: "conflict" as const };
-      if (!receipt) {
-        const at = now();
-        const refusal = command.operation === "grant" ? await grant(db, userId, command, at, emailAvailable)
-          : command.operation === "undo" ? await undo(db, userId, command, at) : await change(db, userId, command, at);
-        if (refusal) return { kind: refusal };
-        await db.query(`
-          INSERT INTO delegation_command_receipts (user_id, command_id, command_fingerprint) VALUES ($1, $2, $3)
-        `, [userId, command.commandId, fingerprint(command)]);
-      }
-      return { kind: "saved" as const, view: await view(db, userId) };
-    });
-  }
-
-  return { read: (userId: string) => view(pool, userId), run };
 }
+
+export const delegationObject: ObjectDefinition<"delegation", DelegationRefusal> = {
+  type: "delegation",
+  schema: delegationCommandSchema,
+  invalid: `请检查期限（1 至 ${delegationLimits.days} 天）和次数（1 至 ${delegationLimits.uses} 次）。`,
+  refusals: {
+    conflict: [409, "这项授权已在别处修改。请刷新后再试。"],
+    missing: [404, "找不到这项授权或它要处理的内容。请刷新后再试。"],
+    limit: [409, `同时有效的代办授权最多 ${delegationLimits.active} 项。请先撤销不再需要的授权。`],
+    invalid_proposal: [400, "找不到这条提议。请刷新对话后再试。"],
+    email_unavailable: [409, "邮件提醒需要先在「账号设置」里确认邮箱。"],
+    below_used: [409, "次数不能少于已经用掉的次数。"],
+    revoked: [409, "这项授权已撤销，不能再修改。需要时请重新授权。"],
+    changed: [409, "这项内容之后又改过，不能撤销这次代办。"],
+    not_undoable: [409, "已经发出的邮件不能撤回。"],
+  },
+  read: (db, userId, { now, emailAvailable }) => readDelegationView(db, userId, now(), emailAvailable),
+  async execute(db, userId, command, { now, emailAvailable }) {
+    const at = now();
+    const refusal = command.operation === "grant" ? await grant(db, userId, command, at, emailAvailable)
+      : command.operation === "undo" ? await undo(db, userId, command, at) : await change(db, userId, command, at);
+    return refusal ?? { objectId: objectOf(command), result: null };
+  },
+};
 
 // Which of these proposal blocks were carried out under a grant and not undone, so every device can mark them.
 export async function readDelegatedProposals(db: PoolClient, userId: string, blockIds: string[]) {

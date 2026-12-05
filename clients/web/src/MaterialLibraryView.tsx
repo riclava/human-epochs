@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MaterialItem, MaterialLibrary } from '../../../src/contracts/material'
-import { HttpError, request } from './api'
+import { useEffect, useRef, useState } from 'react'
+import type { MaterialItem } from '../../../src/contracts/material'
+import { useObject } from './objects-client'
 import type { WorkspacePageProps } from './workspace-pages'
 import { SourceSite } from './WebPageField'
 
@@ -8,8 +8,8 @@ const count = (value: number) => value.toLocaleString('zh-CN')
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
 
 export function MaterialLibraryView({ userId, onUnauthorized, heading }: WorkspacePageProps) {
-  const [library, setLibrary] = useState<MaterialItem[] | null>(null)
-  const [loadError, setLoadError] = useState(false)
+  const { view, loadError, reload: load, send } = useObject('material', userId, onUnauthorized)
+  const library = view?.materials ?? null
   const [deleting, setDeleting] = useState<MaterialItem | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -17,46 +17,21 @@ export function MaterialLibraryView({ userId, onUnauthorized, heading }: Workspa
   const dialog = useRef<HTMLDialogElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const response = await request('/materials', { headers: { 'X-User-Id': userId }, signal })
-      setLibrary((await response.json() as MaterialLibrary).materials)
-      setLoadError(false)
-    } catch (error) {
-      if (signal?.aborted) return
-      if (error instanceof HttpError && error.status === 401) onUnauthorized()
-      else setLoadError(true)
-    }
-  }, [userId, onUnauthorized])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void load(controller.signal)
-    return () => controller.abort()
-  }, [load])
   useEffect(() => { if (deleting) dialog.current?.showModal() }, [deleting])
 
   async function remove() {
     if (!deleting || busy) return
     setBusy(true)
     setFailure('')
-    try {
-      const response = await request('/materials/commands', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-        body: JSON.stringify({ operation: 'delete', materialId: deleting.id }),
-      })
-      setLibrary((await response.json() as MaterialLibrary).materials)
+    const outcome = await send({ operation: 'delete', materialId: deleting.id })
+    setBusy(false)
+    if (outcome.ok) {
       setStatus(`已删除「${deleting.label}」。`)
       dialog.current?.close()
       // The deleted item's button is gone, so focus returns to the page heading.
       headingRef.current?.focus()
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 401) onUnauthorized()
-      else if (error instanceof HttpError && error.status === 404) { setFailure('这份材料已不存在。列表已刷新。'); void load() }
-      else setFailure('暂时无法删除。请检查网络后重试。')
-    } finally {
-      setBusy(false)
-    }
+    } else if (outcome.reason === 'missing') setFailure('这份材料已不存在。列表已刷新。')
+    else if (outcome.reason !== 'signed_out') setFailure(outcome.problem)
   }
 
   return <div className="settings-content material-library-page">
@@ -67,7 +42,7 @@ export function MaterialLibraryView({ userId, onUnauthorized, heading }: Workspa
     <p role="status" className="sr-only">{status}</p>
     {loadError && <div className="notice notice-error">
       <p role="alert">暂时无法读取材料。请检查网络连接后重试。</p>
-      <button type="button" onClick={() => { setLoadError(false); void load() }}>重新读取</button>
+      <button type="button" onClick={() => void load()}>重新读取</button>
     </div>}
     {library && !library.length && <p className="learning-empty">还没有保存过材料。在对话里附加原文后，它会出现在这里。</p>}
     {library && library.length > 0 && <ul className="material-items">

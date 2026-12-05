@@ -1,48 +1,20 @@
 import { PassThrough } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { createActivityService } from "../objects/activities/service.js";
 import type { createConversationService } from "../app/conversation/service.js";
-import {
-  conversationCommandSchema, conversationTextLimit, conversationTitleLimit, reviewInvitationCommandSchema, sendConversationCommandSchema,
-  type ConversationStreamEvent,
-} from "../contracts/conversation.js";
+import { conversationTextLimit, sendConversationCommandSchema, type ConversationStreamEvent } from "../contracts/conversation.js";
 
-const deletedMessage = { message: "这个对话已删除。请打开其他对话或新建对话。" };
+const deletedMessage = { reason: "deleted", message: "这个对话已删除。请打开其他对话或新建对话。" };
 
-export function registerConversation(
-  api: FastifyInstance,
-  conversation: ReturnType<typeof createConversationService>,
-  activities: Pick<ReturnType<typeof createActivityService>, "startDiscussionActivity">,
-) {
-  api.get("/conversations", request => conversation.listConversations(request.user!.id));
+// Reading a conversation and running its turns. Renaming, deleting and grouping go through the object routes.
+export function registerConversation(api: FastifyInstance, conversation: ReturnType<typeof createConversationService>) {
   api.get<{ Params: { conversationId: string } }>("/conversations/:conversationId", async (request, reply) => {
     const id = z.uuid().toLowerCase().safeParse(request.params.conversationId);
     if (!id.success) return reply.code(404).send({ message: "找不到这个对话。" });
     const snapshot = await conversation.readSnapshot(request.user!.id, id.data);
     return snapshot ?? reply.code(410).send(deletedMessage);
   });
-  api.post<{ Params: { conversationId: string } }>("/conversations/:conversationId/commands", async (request, reply) => {
-    const id = z.uuid().toLowerCase().safeParse(request.params.conversationId);
-    const command = conversationCommandSchema.safeParse(request.body);
-    if (!id.success) return reply.code(404).send({ message: "找不到这个对话。" });
-    if (!command.success) return reply.code(400).send({ message: `请输入 1 至 ${conversationTitleLimit} 个字的标题。` });
-    const result = await conversation.runConversationCommand(request.user!.id, id.data, command.data);
-    if (result.kind === "missing") return reply.code(404).send({ message: "找不到这个对话。请刷新对话列表。" });
-    if (result.kind === "conflict") return reply.code(409).send({ message: "这个操作已用于其他内容。请重新操作。" });
-    return result.list;
-  });
   api.get("/conversation/materials", () => conversation.listMaterials());
-
-  api.post("/conversation/review-invitations", async (request, reply) => {
-    const command = reviewInvitationCommandSchema.safeParse(request.body);
-    if (!command.success) return reply.code(400).send({ message: "请重新打开对话后再试。" });
-    const userId = request.user!.id;
-    const result = await conversation.applyReviewInvitationCommand(userId, command.data);
-    if (result === "missing") return reply.code(404).send({ message: "这条复习邀请已不可用。" });
-    if (result === "conflict") return reply.code(409).send({ message: "对话已更新，请查看最新消息。" });
-    return await conversation.readSnapshot(userId, command.data.conversationId) ?? reply.code(410).send(deletedMessage);
-  });
 
   api.post<{ Params: { requestId: string } }>("/conversation/:requestId/stop", async (request, reply) => {
     const id = z.uuid().toLowerCase().safeParse(request.params.requestId);
@@ -94,13 +66,5 @@ export function registerConversation(
       stream.end();
     });
     return reply;
-  });
-
-  api.post<{ Params: { requestId: string } }>("/conversation/:requestId/activity", async (request, reply) => {
-    const id = z.uuid().safeParse(request.params.requestId);
-    const unavailable = { message: "无法从这段讨论开始活动。" };
-    if (!id.success) return reply.code(404).send(unavailable);
-    const activity = await activities.startDiscussionActivity(request.user!.id, id.data);
-    return activity ?? reply.code(404).send(unavailable);
   });
 }

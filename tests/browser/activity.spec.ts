@@ -352,13 +352,13 @@ test('两端可以读取同一项活动的已领提示', async ({ page, phone, u
   const path = '/api/activities/' + created.activityId
   await signIn(page, user.email)
   const activity = ActivityViewSchema.parse(await (await page.request.get(path)).json())
-  const result = await page.request.post(path + '/hints', {
-    data: { activityId: activity.activityId, expectedRevision: activity.revision, commandId: randomUUID() },
+  const result = await page.request.post('/api/activities/commands', {
+    data: { operation: 'request_hint', activityId: activity.activityId, expectedRevision: activity.revision, commandId: randomUUID() },
   })
   expect(result.status()).toBe(200)
   await signIn(phone, user.email)
   const observed = ActivityViewSchema.parse(await (await phone.request.get(path)).json())
-  expect(observed).toEqual((await result.json()).activity)
+  expect(observed.claimedHints).toEqual([(await result.json()).result.hintText])
   expect(observed.claimedHints).toEqual(memoirCourse.privateContent.hints)
 
   expect((await page.request.get('/@fs/' + resolve('src/courses/catalog.ts'))).status()).toBe(403)

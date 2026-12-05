@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { conversationTextLimit } from '../../../src/contracts/conversation'
-import type { ConversationProgress, ConversationSnapshot, ConversationTurn, ReviewInvitationAnswer } from '../../../src/contracts/conversation'
+import type { ConversationProgress, ConversationSnapshot, ConversationTurn } from '../../../src/contracts/conversation'
 import { ConversationTurnMessage } from './ConversationTurnMessage'
 import { PersonalMemorySection } from './PersonalMemorySection'
-import { ReviewInvitationCard } from './ReviewInvitationCard'
+import { ReviewInvitationCard, type ReviewInvitationAnswer } from './ReviewInvitationCard'
 import { useConversationSession, type UnsentMessage } from './useConversationSession'
 import { activeDiscussion, materialBudget, materialSelectionFor } from './material-draft'
 import { AttachMaterialDialog } from './AttachMaterialDialog'
@@ -60,8 +60,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const { snapshot, draft, latest, items, busy, canSend, activeId, controls, hasHistory, loadError, sendError, stopError } = conversation
   // The sidebar shows titles and recency, which change when this conversation gains a turn.
   const turnCount = snapshot?.turns.length ?? 0
-  const { proposals, learningGoals } = useConversationProposals({ userId, conversationId, snapshot, turnCount, onUnauthorized,
-    acceptSnapshot: conversation.acceptSnapshot, refresh: conversation.refresh })
+  const { proposals, learningGoals } = useConversationProposals({ userId, snapshot, turnCount, onUnauthorized, refresh: conversation.refresh })
   useEffect(() => { if (turnCount) onConversationsChanged() }, [turnCount, onConversationsChanged])
   const [reviewStatus, setReviewStatus] = useState('')
   const [dismissedReviewInvitation, setDismissedReviewInvitation] = useState<string>()
@@ -115,9 +114,9 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
     send(message)
   }
 
-  function finishReview(data: ConversationSnapshot, action: ReviewInvitationAnswer, restoreFocus: boolean) {
+  function finishReview(action: ReviewInvitationAnswer, restoreFocus: boolean) {
     if (action === 'accept') followLatest.current = true
-    conversation.acceptSnapshot(data)
+    conversation.refresh()
     setReviewStatus(action === 'later' ? '一天后再提醒你。' : action === 'stop' ? '已停止主动复习提醒。' : '')
     if (restoreFocus) field.current?.focus()
   }

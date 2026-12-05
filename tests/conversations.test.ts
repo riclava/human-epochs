@@ -131,12 +131,12 @@ test('a memory saved in one conversation helps a related question in another and
   const api = client(server, cookie)
   const first = randomUUID()
   const source = await turnOf(await api.send(first, '我的雅思口语是最弱的一项。'))
-  const saved = await server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie }, payload: {
+  const saved = await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie }, payload: {
     operation: 'remember', commandId: randomUUID(), kind: 'statement', body: '我的雅思口语是最弱的一项。', topic: '雅思',
     authorizedForTutoring: true, expiresAt: null, sourceRequestId: source.requestId,
   } })
   assert.equal(saved.statusCode, 200, saved.payload)
-  const memoryId = saved.json().memories[0].id
+  const memoryId = saved.json().view.memories[0].id
 
   const second = randomUUID()
   await turnOf(await api.send(second, '口语怎么练比较快？'))
@@ -157,16 +157,17 @@ test('a conversation can be renamed and deleted with replay-safe commands; confi
   const cookie = await login(server, user.email)
   const api = client(server, cookie)
   const command = (conversationId: string, payload: object) =>
-    server.inject({ method: 'POST', url: `/api/conversations/${conversationId}/commands`, headers: { cookie }, payload })
+    server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie }, payload: { conversationId, ...payload } })
   const doomed = randomUUID()
   const kept = randomUUID()
   const discussion = publishedDiscussions[0]!
   const material = await turnOf(await api.send(doomed, discussion.question, { materialSelection: { discussionVersion: discussion.discussionVersion } }))
-  const activity = await server.inject({ method: 'POST', url: `/api/conversation/${material.requestId}/activity`, headers: { cookie } })
+  const activity = await server.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie },
+    payload: { operation: 'start', commandId: randomUUID(), requestId: material.requestId } })
   assert.equal(activity.statusCode, 200, activity.payload)
-  const activityId = activity.json().activityId
+  const activityId = activity.json().result.activityId
   const note = await turnOf(await api.send(doomed, '我想先学会看星图。'))
-  const saved = await server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie }, payload: {
+  const saved = await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie }, payload: {
     operation: 'remember', commandId: randomUUID(), kind: 'wish', body: '我想先学会看星图。', topic: '星图',
     authorizedForTutoring: true, expiresAt: null, sourceRequestId: note.requestId,
   } })
@@ -176,20 +177,20 @@ test('a conversation can be renamed and deleted with replay-safe commands; confi
   const rename = { operation: 'rename', commandId: randomUUID(), title: '  星图入门  ' }
   const renamed = await command(doomed, rename)
   assert.equal(renamed.statusCode, 200, renamed.payload)
-  assert.equal(renamed.json().conversations.find((item: { conversationId: string }) => item.conversationId === doomed).title, '星图入门')
-  assert.deepEqual((await command(doomed, rename)).json(), (await api.list()), 'a replayed rename returns the current list')
+  assert.equal(renamed.json().view.conversations.find((item: { conversationId: string }) => item.conversationId === doomed).title, '星图入门')
+  assert.deepEqual((await command(doomed, rename)).json().view, (await api.list()), 'a replayed rename returns the current list')
   assert.equal((await command(doomed, { ...rename, title: '别的标题' })).statusCode, 409)
   assert.equal((await command(doomed, { ...rename, commandId: randomUUID(), title: ' ' })).statusCode, 400)
   assert.equal((await command(randomUUID(), { ...rename, commandId: randomUUID() })).statusCode, 404)
   const stranger = await login(server, 'bob@example.test')
-  const foreign = await server.inject({ method: 'POST', url: `/api/conversations/${doomed}/commands`, headers: { cookie: stranger },
-    payload: { operation: 'delete', commandId: randomUUID() } })
+  const foreign = await server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie: stranger },
+    payload: { operation: 'delete', commandId: randomUUID(), conversationId: doomed } })
   assert.equal(foreign.statusCode, 404, 'another user cannot delete this conversation')
 
   const remove = { operation: 'delete', commandId: randomUUID() }
   const deleted = await command(doomed, remove)
   assert.equal(deleted.statusCode, 200, deleted.payload)
-  assert.deepEqual(deleted.json().conversations.map((item: { conversationId: string }) => item.conversationId), [kept])
+  assert.deepEqual(deleted.json().view.conversations.map((item: { conversationId: string }) => item.conversationId), [kept])
   assert.deepEqual((await command(doomed, remove)).json(), deleted.json(), 'a replayed delete returns the same list')
   assert.equal((await command(doomed, { ...remove, commandId: randomUUID() })).statusCode, 404)
 

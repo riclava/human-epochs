@@ -1,14 +1,14 @@
-import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import type { PersonalMemoryCommand, PersonalMemory, PersonalMemorySnapshot } from '../../contracts/personal-memory.js'
-import { inTransaction } from '../../storage/transaction.js'
+import { personalMemoryCommandSchema, type PersonalMemory, type PersonalMemoryCommand, type PersonalMemorySnapshot } from '../../contracts/personal-memory.js'
+import { retireReplies } from '../conversations/conversations.js'
+import type { ObjectDefinition } from '../definition.js'
 import { acceptCandidate, readCandidateState, rejectCandidate, setSuggestions } from './candidates.js'
 import { selectMemories } from './relevance.js'
 
 const columns = `id, revision, kind, body, topic, authorized_for_tutoring AS "authorizedForTutoring", expires_at AS "expiresAt",
   source_request_id AS "sourceRequestId"`
 
-type Refusal = { kind: 'conflict' | 'missing' | 'invalid_source' }
+export type MemoryRefusal = 'conflict' | 'missing' | 'invalid_source'
 type MemoryCommand = Extract<PersonalMemoryCommand, { operation: 'remember' | 'correct' | 'forget' }>
 
 export async function readPersonalMemories(db: Pool | PoolClient, userId: string): Promise<PersonalMemorySnapshot> {
@@ -33,24 +33,20 @@ export async function recallPersonalMemories(
   return selectMemories(question, result.rows)
 }
 
+// A corrected or forgotten memory retires what was derived from it: summaries are rebuilt, and replies that used it
+// lose their content.
 async function invalidateMemory(db: PoolClient, userId: string, id: string) {
   await db.query(`UPDATE users SET memory_revision = memory_revision + 1 WHERE id = $1`, [userId])
   await db.query(`
     UPDATE conversation_summaries SET status = 'failed', summary = NULL, lease_until = NULL
     WHERE user_id = $1 AND status <> 'failed'
   `, [userId])
-  await db.query(`
-    UPDATE conversation_turns t SET reply_blocks = (
-      SELECT jsonb_agg(jsonb_build_object('kind', 'unavailable', 'id', block->>'id') ORDER BY position)
-      FROM jsonb_array_elements(t.reply_blocks) WITH ORDINALITY AS b(block, position)
-    )
-    FROM conversation_memory_sources s
-    WHERE s.user_id = $1 AND s.memory_id = $2
-      AND t.user_id = s.user_id AND t.request_id = s.request_id AND t.kind = 'user' AND t.status = 'complete'
-  `, [userId, id])
+  const { rows } = await db.query<{ requestId: string }>(
+    'SELECT request_id AS "requestId" FROM conversation_memory_sources WHERE user_id = $1 AND memory_id = $2', [userId, id])
+  await retireReplies(db, userId, rows.map(row => row.requestId))
 }
 
-async function readSource(db: Pool | PoolClient, userId: string, requestId: string) {
+export async function readMemorySource(db: Pool | PoolClient, userId: string, requestId: string) {
   const source = await db.query<{ messageText: string }>(`
     SELECT message_text AS "messageText" FROM conversation_turns
     WHERE user_id = $1 AND request_id = $2 AND kind = 'user' AND status = 'complete'
@@ -58,64 +54,49 @@ async function readSource(db: Pool | PoolClient, userId: string, requestId: stri
   return source.rows[0]
 }
 
-async function changeMemory(db: PoolClient, userId: string, command: MemoryCommand): Promise<Refusal | null> {
+async function changeMemory(db: PoolClient, userId: string, command: MemoryCommand): Promise<MemoryRefusal | null> {
   const id = command.operation === 'remember' ? command.commandId : command.id
   if (command.operation !== 'remember') {
     const current = await db.query<{ revision: number }>(`
       SELECT revision FROM personal_memories WHERE user_id = $1 AND id = $2 AND body IS NOT NULL
     `, [userId, id])
-    if (!current.rows[0]) return { kind: 'missing' }
-    if (current.rows[0].revision !== command.expectedRevision) return { kind: 'conflict' }
+    if (!current.rows[0]) return 'missing'
+    if (current.rows[0].revision !== command.expectedRevision) return 'conflict'
   }
-  if (command.operation !== 'forget' && command.sourceRequestId && !await readSource(db, userId, command.sourceRequestId)) {
-    return { kind: 'invalid_source' }
+  if (command.operation !== 'forget' && command.sourceRequestId && !await readMemorySource(db, userId, command.sourceRequestId)) {
+    return 'invalid_source'
   }
   await writeMemory(db, userId, id, command)
   if (command.operation !== 'remember') await invalidateMemory(db, userId, id)
   return null
 }
 
-function applyCommand(db: PoolClient, userId: string, command: PersonalMemoryCommand): Promise<Refusal | null> {
+function memoryOf(command: PersonalMemoryCommand) {
   switch (command.operation) {
-    case 'accept_candidate': return acceptCandidate(db, userId, command)
-    case 'reject_candidate': return rejectCandidate(db, userId, command.candidateId)
-    case 'set_suggestions': return setSuggestions(db, userId, command.enabled).then(() => null)
-    default: return changeMemory(db, userId, command)
+    case 'remember': return command.commandId
+    case 'correct': case 'forget': return command.id
+    case 'accept_candidate': case 'reject_candidate': return command.candidateId
+    case 'set_suggestions': return null
   }
 }
 
-export function createPersonalMemoryService(pool: Pool) {
-  function change(userId: string, command: PersonalMemoryCommand) {
-    const fingerprint = fingerprintCommand(command)
-    return inTransaction(pool, async db => {
-      await db.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId])
-      const received = await db.query<{ matches: boolean }>(`
-        SELECT command_fingerprint = $3 AS matches
-        FROM personal_memory_command_receipts WHERE user_id = $1 AND command_id = $2
-      `, [userId, command.commandId, fingerprint])
-      const receipt = received.rows[0]
-      if (receipt && !receipt.matches) return { kind: 'conflict' } as const
-      if (!receipt) {
-        const refusal = await applyCommand(db, userId, command)
-        if (refusal) return refusal
-        await db.query(`
-          INSERT INTO personal_memory_command_receipts (user_id, command_id, command_fingerprint) VALUES ($1, $2, $3)
-        `, [userId, command.commandId, fingerprint])
-      }
-      return { kind: 'saved', snapshot: await readPersonalMemories(db, userId) } as const
-    })
-  }
-  return {
-    read: (userId: string) => readPersonalMemories(pool, userId),
-    source: (userId: string, requestId: string) => readSource(pool, userId, requestId),
-    change,
-  }
-}
-
-function fingerprintCommand(command: PersonalMemoryCommand) {
-  const { commandId: _commandId, ...details } = command
-  const fields = Object.keys(details).sort()
-  return createHash('sha256').update(JSON.stringify(details, fields)).digest('hex')
+export const memoryObject: ObjectDefinition<'memory', MemoryRefusal> = {
+  type: 'memory',
+  schema: personalMemoryCommandSchema,
+  invalid: '请核对记忆内容和有效期后重试。',
+  refusals: {
+    conflict: [409, '这条记忆已更新。请重新读取后再修改。'],
+    missing: [404, '找不到这条记忆。请重新读取对话。'],
+    invalid_source: [400, '请从自己的已完成对话中选择来源。'],
+  },
+  read: (db, userId) => readPersonalMemories(db, userId),
+  async execute(db, userId, command) {
+    const refusal = command.operation === 'accept_candidate' ? await acceptCandidate(db, userId, command)
+      : command.operation === 'reject_candidate' ? await rejectCandidate(db, userId, command.candidateId)
+      : command.operation === 'set_suggestions' ? await setSuggestions(db, userId, command.enabled)
+      : await changeMemory(db, userId, command)
+    return refusal ?? { objectId: memoryOf(command), result: null }
+  },
 }
 
 async function writeMemory(db: PoolClient, userId: string, id: string, command: MemoryCommand) {

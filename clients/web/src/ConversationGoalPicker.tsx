@@ -1,5 +1,6 @@
 import { useContext, useId, useState } from 'react'
-import { HttpError, request } from './api'
+import { HttpError } from './api'
+import { sendCommand, useCommandIds } from './objects-client'
 import { ProposalsContext } from './ProposalCards'
 
 const statusSuffix = { active: '', paused: '（已暂停）', done: '（已完成）' }
@@ -12,17 +13,18 @@ export function ConversationGoalPicker({ userId, conversationId, goalId, onChang
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const id = useId()
+  const commandIds = useCommandIds()
   const goals = proposals?.goals
   if (!goals?.length && !goalId) return null
 
   async function choose(next: string) {
     setBusy(true)
     setFailure('')
+    const command = { operation: 'set_goal', conversationId, goalId: next || null } as const
+    const taken = commandIds.take(command)
     try {
-      await request(`/conversations/${conversationId}/commands`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-        body: JSON.stringify({ operation: 'set_goal', commandId: crypto.randomUUID(), goalId: next || null }),
-      })
+      await sendCommand('conversation', userId, { ...command, commandId: taken.id })
+      taken.settle()
       onChanged()
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) onUnauthorized()

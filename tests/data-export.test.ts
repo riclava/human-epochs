@@ -28,7 +28,7 @@ test('an export holds the user\'s own conversations, materials, memories, goals 
   const response = await server.inject({ method: 'POST', url: '/api/conversation', headers: { cookie },
     payload: { conversationId, requestId: randomUUID(), messageText: '九点几度？', materialSelection: { excerpt: notes } } })
   const turn = await readConversationTurn(response.payload, String(response.headers['content-type']))
-  await server.inject({ method: 'POST', url: '/api/personal-memories', headers: { cookie }, payload: {
+  await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie }, payload: {
     operation: 'remember', commandId: randomUUID(), kind: 'wish', body: '我想自己看懂天气。', topic: '', authorizedForTutoring: true, expiresAt: null } })
   await server.inject({ method: 'POST', url: '/api/learning-goals/commands', headers: { cookie }, payload: {
     operation: 'create', commandId: randomUUID(), title: '看懂天气图', motivation: '登山', progress: '', status: 'active' } })

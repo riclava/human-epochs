@@ -14,12 +14,32 @@ export const ActivityViewSchema = z.strictObject({
   claimedHints: z.array(text),
 });
 
-export const RequestHintCommandSchema = z.strictObject({ activityId: id, expectedRevision: revision, commandId: id });
-export const RequestHintResultSchema = z.strictObject({ hintText: text, activity: ActivityViewSchema });
-
 export type ActivityView = z.infer<typeof ActivityViewSchema>;
-export type RequestHintCommand = z.infer<typeof RequestHintCommandSchema>;
-export type RequestHintResult = z.infer<typeof RequestHintResultSchema>;
+
+export const activityCommandSchema = z.discriminatedUnion("operation", [
+  // Claims the next hint. The revision is the one the user saw, so two devices cannot claim the same hint twice.
+  z.strictObject({ operation: z.literal("request_hint"), commandId: id, activityId: id, expectedRevision: revision }),
+  // Starts the practice that follows a finished material discussion, or returns the one already started from it.
+  z.strictObject({ operation: z.literal("start"), commandId: id, requestId: id }),
+]);
+export type ActivityCommand = z.infer<typeof activityCommandSchema>;
+export type RequestHintCommand = Extract<ActivityCommand, { operation: "request_hint" }>;
+
+// An activity as the library lists it.
+export interface ActivitySummary {
+  activityId: string;
+  title: string;
+  revision: number;
+  hintsClaimed: number;
+  hintsTotal: number;
+  // The material discussion it started from, for a link back. Null when it did not start from one, or that
+  // conversation was deleted.
+  discussion: { conversationId: string; requestId: string } | null;
+}
+
+export interface ActivityList {
+  activities: ActivitySummary[];
+}
 
 export interface ActivityConversationTurn {
   requestId: string;

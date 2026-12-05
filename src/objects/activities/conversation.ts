@@ -1,7 +1,8 @@
 import type { Pool, PoolClient } from "pg";
 import type { ActivityConversationTurn, ActivityView } from "../../contracts/activity.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { getActivity, lockActivity, requestHintInTransaction } from "./activities.js";
+import { applyCommand, lockUser } from "../commands.js";
+import { claimHint, getActivity, hintRefusals, lockActivity } from "./activities.js";
 import { readDiscussionOrigin } from "./discussion.js";
 
 type ActivityMessage = Omit<ActivityConversationTurn, "replyText" | "status">;
@@ -67,8 +68,12 @@ async function receive(db: PoolClient, target: Target, command: ActivityMessage)
   return { turn: saved.rows[0]!.turn, activity };
 }
 
+const reusedHint = "这次请求已用于领取另一条提示。请核对当前提示后再试。";
+
 async function finish(db: PoolClient, target: Target, requestId: string): Promise<Outcome> {
   const { userId, activityId } = target;
+  // Commands take the user's lock before the activity's, so this does too.
+  await lockUser(db, userId);
   let activity = await lockActivity(db, userId, activityId);
   if (!activity) return null;
   const turn = await findTurn(db, target, requestId);
@@ -78,17 +83,16 @@ async function finish(db: PoolClient, target: Target, requestId: string): Promis
   let status: ActivityConversationTurn["status"] = "complete";
   let response: string;
   if (turn.intent === "hint") {
-    const hint = await requestHintInTransaction(db, userId, {
-      activityId, expectedRevision: turn.expectedRevision, commandId: requestId,
-    });
-    if (hint.kind === "not_found") return null;
-    if (hint.kind === "received") {
-      activity = hint.result.activity;
-      response = hint.result.hintText;
-    } else {
+    // The message's request ID is the hint command's ID, so the claim is recognised like any other replay.
+    const command = { operation: "request_hint", commandId: requestId, activityId, expectedRevision: turn.expectedRevision } as const;
+    const hint = await applyCommand(db, userId, "activity", command, () => claimHint(db, userId, command)
+      .then(claimed => typeof claimed === "string" ? claimed : { objectId: activityId, result: claimed }));
+    if (hint.kind === "refused" && hint.reason === "missing") return null;
+    activity = (await getActivity(db, userId, activityId))!;
+    if (hint.kind === "done") response = hint.result.hintText;
+    else {
       status = "conflict";
-      response = hint.message;
-      activity = hint.activity;
+      response = hint.reason === "reused" ? reusedHint : hintRefusals[hint.reason][1];
     }
   } else if (recallQuestion.test(turn.messageText)) {
     const previous = (await db.query<{ messageText: string }>(

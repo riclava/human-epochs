@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ConversationList, ConversationListItem } from '../../../src/contracts/conversation'
-import { HttpError, request } from './api'
+import { HttpError } from './api'
+import { readObject } from './objects-client'
 
 interface ListState {
   items: ConversationListItem[]
@@ -15,8 +16,7 @@ export function useConversationList(userId: string, onUnauthorized: () => void) 
 
   useEffect(() => {
     const controller = new AbortController()
-    request('/conversations', { headers: { 'X-User-Id': userId }, signal: controller.signal })
-      .then(response => response.json() as Promise<ConversationList>)
+    readObject('conversation', userId, controller.signal)
       .then(list => { if (!controller.signal.aborted) setState({ items: list.conversations, loaded: true, error: false }) })
       .catch(error => {
         if (controller.signal.aborted) return

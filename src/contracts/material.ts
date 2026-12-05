@@ -17,7 +17,9 @@ export interface MaterialLibrary {
   materials: MaterialItem[]
 }
 
-export const materialCommandSchema = z.strictObject({ operation: z.literal('delete'), materialId: z.uuid().toLowerCase() })
+export const materialCommandSchema = z.discriminatedUnion('operation', [
+  z.strictObject({ operation: z.literal('delete'), commandId: z.uuid().toLowerCase(), materialId: z.uuid().toLowerCase() }),
+])
 export type MaterialCommand = z.infer<typeof materialCommandSchema>
 
 export const webPageCommandSchema = z.strictObject({ url: z.string().trim().min(1).max(2000) })
