@@ -6,7 +6,7 @@ import type { LearningGoal } from '../../../src/contracts/learning-goal'
 import { HttpError } from './api'
 import { sendCommand, useCommandIds, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
-import { ConfirmDialog, RowActions } from './ui'
+import { ConfirmDialog, formatRecency, RowActions, useNow } from './ui'
 
 const failures = {
   missing: '这个对话已不存在。列表已更新。',
@@ -49,6 +49,7 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
   const [failure, setFailure] = useState('')
   const [status, setStatus] = useState('')
   const commandIds = useCommandIds()
+  const now = useNow()
   const heading = useRef<HTMLHeadingElement>(null)
   const removed = useRef(false)
   // The actions button replaces the rename form only after a render, so focus returns to it here.
@@ -128,10 +129,12 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
         <button type="button" disabled={saving} onClick={() => { focusAfterRename.current = item.conversationId; setRenaming(null) }}>取消</button>
       </form>
     </li>
+    // The whole row opens the conversation. With a mouse, its time gives way to "⋯" on hover or focus.
     return <li key={item.conversationId}>
       <div className="conversation-item" id={id + '-actions-' + item.conversationId}>
         <a href={conversationHref(item.conversationId)} onClick={onNavigate}
           aria-current={item.conversationId === currentId ? 'page' : undefined} title={item.title}><span>{item.title}</span></a>
+        <time className="conversation-time" dateTime={item.updatedAt}>{formatRecency(item.updatedAt, now)}</time>
         <RowActions label={item.title + ' 的操作'}>{close => <>
           <button type="button" onClick={() => { close(false); setFailure(''); setRenaming(item.conversationId) }}>重命名</button>
           <button type="button" className="danger" onClick={() => { close(false); setFailure(''); setDeleting(item) }}>删除</button>

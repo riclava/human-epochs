@@ -1,11 +1,13 @@
-import { memo } from 'react'
+import { memo, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Components } from 'react-markdown'
-import type { ConversationCitation, ConversationTurn, MaterialSourceView } from '../../../src/contracts/conversation'
+import { conversationContentText } from '../../../src/contracts/conversation'
+import type { ConversationCitation, ConversationContent, ConversationTurn, MaterialSourceView } from '../../../src/contracts/conversation'
 import type { PersonalMemory } from '../../../src/contracts/personal-memory'
 import { Diagram } from './Diagram'
 import { EventLog } from './EventLog'
+import { icons } from './icons'
 import { DelegationProposalCard, GoalProgressCard, GoalProposalCard, ReviewScheduleCard } from './ProposalCards'
 import { previewReplyText } from './reply-preview'
 import { SourceSite } from './WebPageField'
@@ -41,6 +43,31 @@ function SourceQuotes({ sources }: { sources: MaterialSourceView[] }) {
   </figure>)}</>
 }
 
+// What "复制" puts on the clipboard: the reply as text, without the proposals, which only make sense as buttons.
+const copiedKinds = new Set(['text', 'excerpt', 'event_log', 'diagram'])
+const replyText = (blocks: ConversationContent) => conversationContentText(blocks.filter(block => copiedKinds.has(block.kind)))
+
+// Under a finished reply, as in Codex: copy it, and say where a material explanation came from.
+function ReplyActions({ text, source }: { text: string | null; source?: string }) {
+  const [copied, setCopied] = useState<'done' | 'failed' | null>(null)
+  useEffect(() => {
+    if (copied !== 'done') return
+    const timer = setTimeout(() => setCopied(null), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+  if (!text && !source) return null
+  return <div className="reply-actions">
+    {text && <button type="button" className="quiet" aria-label="复制回复" title="复制回复" onClick={() => {
+      // The clipboard is missing outside secure origins, such as a plain-HTTP address on a local network.
+      const writing = navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('No clipboard'))
+      writing.then(() => setCopied('done'), () => setCopied('failed'))
+    }}>{copied === 'done' ? icons.check : icons.copy}</button>}
+    {source && <span className="reply-source">{source}</span>}
+    <span role="status" className={copied === 'failed' ? 'reply-copy-failed' : undefined}>
+      {copied === 'done' ? '已复制' : copied === 'failed' ? '无法复制，请选中文字后手动复制。' : ''}</span>
+  </div>
+}
+
 export function ConversationTurnMessage({ turn, status, preview, memory, usedMemories = [], targeted = false }: {
   turn: ConversationTurn; status?: ReactNode; preview?: string; memory?: ReactNode
   // The turn the address names, such as a search result; it is marked and can take focus.
@@ -61,7 +88,8 @@ export function ConversationTurnMessage({ turn, status, preview, memory, usedMem
       </div>
       {memory}
     </div>}
-    <div className="agent-message"><strong>{source ?? 'Human Epochs'}</strong>
+    {/* Replies carry no visible name, as in Codex; screen readers still hear who is speaking. */}
+    <div className="agent-message"><strong className="sr-only">Human Epochs</strong>
       {blocks ? blocks.map(block => {
         if (block.kind === 'unavailable') return <p key={block.id}>{unavailableMessage}</p>
         if (block.kind === 'goal_proposal') return <GoalProposalCard key={block.id} block={block} requestId={turn.requestId} />
@@ -79,6 +107,7 @@ export function ConversationTurnMessage({ turn, status, preview, memory, usedMem
         <summary>参考了 {usedMemories.length} 条记忆</summary>
         <ul>{usedMemories.map(record => <li key={record.id}>{record.body}</li>)}</ul>
       </details>}
+      {blocks && <ReplyActions text={replyText(blocks)} source={source} />}
     </div>
   </div>
 }

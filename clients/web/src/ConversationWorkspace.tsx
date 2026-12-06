@@ -1,17 +1,37 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { User } from '../../../src/contracts/session'
 import { hasTodayContent, type TodayView } from '../../../src/contracts/today'
-import { AccountMenu } from './AccountMenu'
 import { request } from './api'
-import { ConversationListPanel } from './ConversationListPanel'
+import { CommandMenu, type Command } from './CommandMenu'
+import { icons } from './icons'
+import { librarySectionLabel } from './LibraryView'
 import { useObject } from './objects-client'
 import { useReminderRenewal } from './ReviewReminders'
+import { libraryHref, librarySections, searchHref } from './routes'
+import { shortcuts, useShortcuts } from './shortcuts'
 import { useConversationList } from './useConversationList'
 import { conversationHref, useWorkspacePages } from './workspace-pages'
+import { WorkspaceSidebar } from './WorkspaceSidebar'
 
-const newConversationIcon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-  strokeLinejoin="round" aria-hidden="true"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+const sidebarKey = 'human-epochs:sidebar'
+// The narrow layout in styles.css, where the sidebar opens over the page instead of folding into a rail.
+const narrowLayout = '(max-width: 45em)'
+
+// Whether this device keeps the sidebar folded into a rail, remembered across visits like Codex does.
+function useCollapsedSidebar() {
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem(sidebarKey) === 'collapsed' } catch { return false }
+  })
+  const change = useCallback((next: boolean) => {
+    setCollapsed(next)
+    try {
+      if (next) localStorage.setItem(sidebarKey, 'collapsed')
+      else localStorage.removeItem(sidebarKey)
+    } catch { /* The choice then lasts until the page reloads. */ }
+  }, [])
+  return [collapsed, change] as const
+}
 
 export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, onAccountDeleted, onSignOut, brand }: {
   user: User
@@ -22,6 +42,8 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   brand: ReactNode
 }) {
   const [navigationOpen, setNavigationOpen] = useState(false)
+  const [collapsed, setCollapsed] = useCollapsedSidebar()
+  const [menuOpen, setMenuOpen] = useState(false)
   const { hash, current, navigation, home, conversationId } = useWorkspacePages(user)
   const conversations = useConversationList(user.id, onUnauthorized)
   // Goals name the groups of the conversation list.
@@ -31,14 +53,17 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   const heading = { id: 'workspace-heading', text: title }
   const location = conversationId ?? href
   const previousLocation = useRef(location)
-  const toggle = useRef<HTMLButtonElement>(null)
   const main = useRef<HTMLElement>(null)
+  const collapseToggle = useRef<HTMLButtonElement>(null)
+  const composerFocus = useRef<string | null>(null)
 
   useLayoutEffect(() => {
     // Opening the chosen conversation from "#/" is not a navigation of its own, so focus stays where it was.
     if (previousLocation.current !== location && previousLocation.current !== home.href) main.current?.focus()
     previousLocation.current = location
   }, [location, home.href])
+  // The new conversation has taken its focus by now; coming back to it later is an ordinary visit.
+  useEffect(() => { if (composerFocus.current !== conversationId) composerFocus.current = null }, [conversationId])
 
   // The library and Today can start, move and delete conversations, so the list and its goals are read again on
   // every page change.
@@ -84,50 +109,60 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
 
   function startConversation() {
     setNavigationOpen(false)
-    window.location.hash = conversationHref(crypto.randomUUID())
+    const id = crypto.randomUUID()
+    // With a mouse or a keyboard the new conversation is ready to type into; touch screens keep their keyboard closed.
+    if (window.matchMedia('(pointer: fine)').matches) composerFocus.current = id
+    window.location.hash = conversationHref(id)
   }
 
+  function toggleSidebar() {
+    if (window.matchMedia(narrowLayout).matches) {
+      setNavigationOpen(open => !open)
+      return
+    }
+    // The rail hides the conversation list, so focus inside it moves to the button that brings the list back.
+    const active = document.activeElement
+    if (!collapsed && active?.closest('.sidebar-content') && !active.closest('.sidebar-nav, .sidebar-account')) collapseToggle.current?.focus()
+    setCollapsed(!collapsed)
+  }
+
+  useShortcuts(name => {
+    if (name === 'commandMenu') return setMenuOpen(open => !open)
+    setMenuOpen(false)
+    if (name === 'newConversation') startConversation()
+    else toggleSidebar()
+  })
+
+  const commands: Command[] = [
+    { id: 'new', label: '新对话', icon: icons.newConversation, shortcut: shortcuts.newConversation, suggested: true, run: startConversation },
+    { id: 'search', label: '搜索对话内容', keywords: '消息 回复 全文', icon: icons.search, href: searchHref(), suggested: true },
+    { id: 'today', label: '今天', keywords: '复习 目标 待确认', icon: icons.today, href: '#/today', suggested: true },
+    { id: 'library', label: '资料库', icon: icons.library, href: libraryHref(), suggested: true },
+    ...librarySections.map(section => ({ id: 'library-' + section, label: librarySectionLabel(section), detail: '资料库', icon: icons.library,
+      href: libraryHref(section) })),
+    { id: 'account', label: '账号设置', keywords: '名字 密码 邮箱 提醒 下载数据', icon: icons.account, href: '#/account' },
+    ...user.canManageAgentSettings ? [{ id: 'settings', label: '运行设置', keywords: '模型', icon: icons.settings, href: '#/settings' }] : [],
+    ...window.matchMedia(narrowLayout).matches ? [] : [{ id: 'sidebar', label: collapsed ? '展开侧栏' : '收起侧栏', icon: icons.sidebar,
+      shortcut: shortcuts.sidebar, run: toggleSidebar }],
+  ]
+
   return (
-    <div className="workspace">
+    <div className={collapsed ? 'workspace has-rail' : 'workspace'}>
       <title>{title + ' · Human Epochs'}</title>
-      <aside className={`sidebar${navigationOpen ? ' is-open' : ''}`} aria-label="工作区侧栏" onKeyDown={event => {
-        if (event.key === 'Escape' && navigationOpen) {
-          setNavigationOpen(false)
-          toggle.current?.focus()
-        }
-      }}>
-        <div className="sidebar-brand">
-          <a href={home.href} onClick={onNavigationClick} aria-label={'Human Epochs ' + home.title}>{brand}</a>
-          <button ref={toggle} type="button" className="navigation-toggle quiet" aria-expanded={navigationOpen}
-            aria-controls="workspace-navigation" aria-label={navigationOpen ? '收起导航' : '展开导航'}
-            onClick={() => setNavigationOpen(value => !value)}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
-              {navigationOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
-            </svg>
-          </button>
-        </div>
-        <div className="sidebar-content" id="workspace-navigation">
-          <nav aria-label="主导航" className="sidebar-nav">
-            <button type="button" className="workspace-link" onClick={startConversation}>{newConversationIcon}新对话</button>
-            {navigation.map(page => <a key={page.href} className="workspace-link" href={page.href}
-              aria-current={page === current ? 'page' : undefined} onClick={onNavigationClick}>
-              {page.icon}{page.title}
-            </a>)}
-          </nav>
-          <ConversationListPanel userId={user.id} items={conversations.items} goals={goals.view?.goals ?? null}
-            loaded={conversations.loaded} error={conversations.error} currentId={conversationId}
-            onReplace={conversations.replace} onRefresh={conversations.refresh} onNavigate={onNavigationClick}
-            onUnauthorized={onUnauthorized} />
-          {user.emailVerified === false && <a className="sidebar-notice" href="#/account" onClick={onNavigationClick}>邮箱还没有确认</a>}
-          <AccountMenu user={user} currentHash={hash} onNavigate={onNavigationClick} onSignOut={onSignOut} />
-        </div>
-      </aside>
+      <WorkspaceSidebar user={user} brand={brand} hash={hash} home={home} current={current} navigation={navigation}
+        collapsed={collapsed} navigationOpen={navigationOpen} collapseToggle={collapseToggle} conversations={conversations}
+        goals={goals.view?.goals ?? null} conversationId={conversationId} onToggleCollapsed={toggleSidebar}
+        onNavigationOpen={setNavigationOpen} onNavigate={onNavigationClick} onStartConversation={startConversation}
+        onSearch={() => setMenuOpen(true)} onSignOut={onSignOut} onUnauthorized={onUnauthorized} />
       <main ref={main} id="main" tabIndex={-1} className={paneClassName} aria-labelledby={heading.id}>
         <View key={conversationId ?? href} heading={heading} userId={user.id} user={user} onUnauthorized={onUnauthorized}
           onAccountChanged={onAccountChanged} onAccountDeleted={onAccountDeleted}
-          conversationId={conversationId} onConversationsChanged={conversations.refresh}
-          conversationTitle={conversations.items.find(item => item.conversationId === conversationId)?.title} />
+          conversationId={conversationId} onConversationsChanged={conversations.refresh} onConversationsReplaced={conversations.replace}
+          conversationTitle={conversations.items.find(item => item.conversationId === conversationId)?.title}
+          focusComposer={!!conversationId && composerFocus.current === conversationId} />
       </main>
+      <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} conversations={conversations.items} goals={goals.view?.goals ?? null}
+        commands={commands} onNavigate={onNavigationClick} />
     </div>
   )
 }

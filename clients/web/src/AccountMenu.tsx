@@ -5,9 +5,11 @@ import { useDismiss } from './ui'
 
 // The account control at the bottom of the sidebar. It opens a short list: account settings, runtime settings for
 // administrators, and signing out.
-export function AccountMenu({ user, currentHash, onNavigate, onSignOut }: {
+export function AccountMenu({ user, currentHash, collapsed, onNavigate, onSignOut }: {
   user: User
   currentHash: string
+  // In the rail only the avatar shows, so the name moves into a tooltip.
+  collapsed: boolean
   onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void
   onSignOut: () => void
 }) {
@@ -34,7 +36,7 @@ export function AccountMenu({ user, currentHash, onNavigate, onSignOut }: {
       <button type="button" onClick={onSignOut}>退出</button>
     </div>
     <button ref={toggle} type="button" className="account-toggle" aria-expanded={open} aria-controls={id}
-      aria-label={`账号菜单：${user.displayName}`} onClick={() => setOpen(value => !value)}>
+      aria-label={`账号菜单：${user.displayName}`} title={collapsed ? user.displayName : undefined} onClick={() => setOpen(value => !value)}>
       <span className="avatar" aria-hidden="true">{Array.from(user.displayName)[0]}</span>
       <span className="account-toggle-name">{user.displayName}</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4" /></svg>

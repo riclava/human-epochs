@@ -140,15 +140,15 @@ export function ActivityPage({ userId, onUnauthorized, heading }: WorkspacePageP
       <form className="conversation-composer activity-composer" onSubmit={event => void ask(event)} aria-busy={busy}>
         <label className="sr-only" htmlFor="activity-message">活动消息</label>
         <textarea id="activity-message" value={text} maxLength={conversationTextLimit} rows={2} placeholder="比如：这道题的目标是什么？"
-          onChange={event => setText(event.target.value)} onKeyDown={event => {
+          aria-describedby="activity-send-help" onChange={event => setText(event.target.value)} onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               event.currentTarget.form?.requestSubmit()
             }
           }} />
         <div className="conversation-toolbar">
-          <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
-          <button type="submit" className="send-message" disabled={busy || !text.trim()} aria-label="发送活动消息">
+          <span className="composer-status"><span id="activity-send-help" className="keyboard-hint sr-only">Enter 发送，Shift + Enter 换行</span></span>
+          <button type="submit" className="primary send-message" disabled={busy || !text.trim()} aria-label="发送活动消息">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
           </button>
         </div>

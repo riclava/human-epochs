@@ -12,7 +12,9 @@ import { MaterialStatus } from './MaterialComposer'
 import { ProposalsContext } from './ProposalCards'
 import { useConversationProposals } from './useConversationProposals'
 import { useTurnTarget } from './useTurnTarget'
+import { ConversationActions } from './ConversationActions'
 import { ConversationGoalPicker } from './ConversationGoalPicker'
+import { icons } from './icons'
 import type { WorkspacePageProps } from './workspace-pages'
 
 function groupBySource<T extends { sourceRequestId: string | null }>(records: readonly T[]) {
@@ -54,8 +56,20 @@ export function ConversationView(props: WorkspacePageProps) {
   return <ConversationPane {...props} conversationId={props.conversationId} />
 }
 
-function ConversationPane({ userId, onUnauthorized, heading, conversationId, onConversationsChanged, conversationTitle }:
-  WorkspacePageProps & { conversationId: string }) {
+// The send button, which becomes a stop button of the same shape while a reply is being written.
+function SendButton({ controls, onStop }: { controls: ReturnType<typeof useConversationSession>['controls']; onStop: (requestId: string) => void }) {
+  if (controls.kind === 'send') return <button type="submit" className="primary send-message" disabled={controls.disabled}
+    aria-label="发送消息" title="发送消息">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+  </button>
+  return <button type="button" className="primary send-message" disabled={controls.disabled}
+    aria-label={controls.disabled ? '正在停止…' : '停止回复'} title="停止回复" onClick={() => onStop(controls.requestId)}>
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" /></svg>
+  </button>
+}
+
+function ConversationPane({ userId, onUnauthorized, heading, conversationId, onConversationsChanged, onConversationsReplaced, conversationTitle,
+  focusComposer }: WorkspacePageProps & { conversationId: string }) {
   const conversation = useConversationSession(userId, conversationId, onUnauthorized)
   const { snapshot, draft, latest, items, busy, canSend, activeId, controls, hasHistory, loadError, sendError, stopError } = conversation
   // The sidebar shows titles and recency, which change when this conversation gains a turn.
@@ -68,6 +82,8 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const field = useRef<HTMLTextAreaElement>(null)
   const scrollPane = useRef<HTMLElement>(null)
   const followLatest = useRef(true)
+  // Runs after the workspace has moved focus to the page, so the field keeps it.
+  useEffect(() => { if (focusComposer) field.current?.focus() }, [focusComposer])
 
   const reviewInvitation = !loadError && snapshot?.reviewInvitation?.reviewInvitationId !== dismissedReviewInvitation
     ? snapshot?.reviewInvitation : undefined
@@ -136,15 +152,23 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
     </div></div>
   </>
 
+  const title = snapshot ? conversationTitle ?? snapshot.title ?? '新对话' : heading.text
+  // Saved memories and the suggestion setting sit above the conversation, or under the composer of an empty one.
+  const conversationMemories = snapshot && <PersonalMemorySection {...memoryActions} memories={memoriesBySource.get(null) ?? []}
+    suggestionsEnabled={snapshot.suggestionsEnabled} />
+  const waiting = !snapshot && !loadError ? '正在读取对话…' : controls.kind === 'stop' && controls.disabled ? '正在停止回复…'
+    : busy ? '这条消息结束后可以继续发送。' : null
+
   return (
     <ProposalsContext.Provider value={proposals}>
       <header className="conversation-header">
         <div className="conversation-title">
-          <h1 id={heading.id}>{snapshot ? conversationTitle ?? snapshot.title ?? '新对话' : heading.text}</h1>
+          <h1 id={heading.id}>{title}</h1>
           {snapshot?.title && <ConversationGoalPicker userId={userId} conversationId={snapshot.conversationId} goalId={snapshot.goalId}
             onUnauthorized={onUnauthorized} onChanged={() => { conversation.refresh(); onConversationsChanged(); void learningGoals.reload() }} />}
         </div>
-        {snapshot && <span className="conversation-mode">{snapshot.mode === 'guided' ? '本地引导' : '在线模型'}</span>}
+        {snapshot?.title && <ConversationActions userId={userId} conversationId={snapshot.conversationId} title={title}
+          onUnauthorized={onUnauthorized} onListChanged={onConversationsReplaced} onRefresh={onConversationsChanged} />}
       </header>
       <div className={hasHistory ? 'conversation-body has-history' : 'conversation-body'}>
         <section className="conversation-reading" ref={scrollPane} tabIndex={hasHistory ? 0 : undefined}
@@ -158,12 +182,9 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
                 <h2>从一个问题开始</h2>
                 <p>{snapshot?.mode === 'guided' ? '说说你想弄懂什么，一起理清目标和第一步。' : '可以直接提问，也可以贴一段原文来讨论。'}</p>
                 {startingGoal && <p className="conversation-goal-note">这段对话会归入学习目标「{startingGoal.title}」。</p>}
-                {snapshot?.starter && !draft.messageText && <button className="conversation-starter" type="button" disabled={!canSend}
-                  onClick={() => startMaterial(snapshot.starter!)}>聊聊《{snapshot.starter.title}》</button>}
               </div>
             )}
-            {snapshot && <PersonalMemorySection {...memoryActions} memories={memoriesBySource.get(null) ?? []}
-              suggestionsEnabled={snapshot.suggestionsEnabled} />}
+            {hasHistory && conversationMemories}
             <div className="conversation-log" role="log" aria-label="对话记录" aria-relevant="additions text">
               {items.map(({ turn, status, preview, progress }) => <ConversationTurnMessage key={turn.requestId} turn={turn} targeted={turn.requestId === targetTurn}
                 usedMemories={turn.kind === 'user' ? (turn.memoryIds ?? []).flatMap(id => memoriesById.get(id) ?? []) : []}
@@ -215,22 +236,24 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
               <AttachMaterialDialog userId={userId} onUnauthorized={onUnauthorized} budget={materialBudget(draft.leaveDiscussion ? null : discussion)} disabled={busy || !!activeReviewInvitationId}
                 inDiscussion={draft.leaveDiscussion ? [] : discussion?.sourceIds ?? []}
                 onAttach={attachment => { conversation.saveDraft({ ...draft, requestId: undefined, attachment }); field.current?.focus() }} />
-              <span id="conversation-send-help">{!snapshot && !loadError ? '正在读取对话…' : busy ? '这条消息结束后可以继续发送。'
-                : <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>}</span>
-              {controls.kind === 'stop' ? <button type="button" className="stop-reply" disabled={controls.disabled} onClick={() => {
+              {/* Like the model name in Codex, the reply mode sits in the composer; what the field waits for takes its place. */}
+              <span className="composer-status">
+                <span id="conversation-send-help">{waiting ?? <span className="keyboard-hint sr-only">Enter 发送，Shift + Enter 换行</span>}</span>
+                {!waiting && snapshot && <span className="conversation-mode">{snapshot.mode === 'guided' ? '本地引导' : '在线模型'}</span>}
+              </span>
+              <SendButton controls={controls} onStop={requestId => {
                 field.current?.focus()
-                void conversation.stop(controls.requestId)
-              }}>
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
-                {controls.disabled ? '正在停止…' : '停止回复'}
-              </button>
-                : <button type="submit" className="primary send-message" disabled={controls.disabled} aria-label="发送消息" title="发送消息">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-                </button>}
+                void conversation.stop(requestId)
+              }} />
             </div>
           </form>
           {stopError && <p role="alert" className="form-error">{stopError}</p>}
           {(sendError || invalid) && <p id="conversation-send-error" role="alert" className="form-error">{invalid ? '写下一条消息再发送。' : sendError}</p>}
+          {!hasHistory && snapshot?.starter && !draft.messageText && <div className="conversation-suggestions">
+            <button className="suggestion-chip" type="button" disabled={!canSend} onClick={() => startMaterial(snapshot.starter!)}>
+              {icons.book}聊聊《{snapshot.starter.title}》</button>
+          </div>}
+          {!hasHistory && conversationMemories}
         </div>
       </div>
     </ProposalsContext.Provider>

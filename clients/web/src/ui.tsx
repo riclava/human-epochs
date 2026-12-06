@@ -91,3 +91,30 @@ export function matchesQuery(query: string, ...texts: (string | null | undefined
 
 export const formatDay = (iso: string) => new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(iso))
 export const formatCount = (value: number) => new Intl.NumberFormat('zh-CN').format(value)
+
+const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+const thisYear = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' })
+const otherYear = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric' })
+const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0)
+
+// How long ago something was used, short enough for a list row: "5分钟前", "昨天", "3天前", then the date.
+export function formatRecency(iso: string, now: number) {
+  const time = Date.parse(iso)
+  const minutes = Math.floor((now - time) / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return relative.format(-minutes, 'minute')
+  if (minutes < 24 * 60) return relative.format(-Math.floor(minutes / 60), 'hour')
+  const days = Math.round((startOfDay(now) - startOfDay(time)) / 86_400_000)
+  if (days < 7) return relative.format(-days, 'day')
+  return new Date(time).getFullYear() === new Date(now).getFullYear() ? thisYear.format(time) : otherYear.format(time)
+}
+
+// The current time, renewed every minute so relative times such as "刚刚" do not go stale on an open page.
+export function useNow() {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}

@@ -1,0 +1,100 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { conversationTitleLimit, type ConversationList } from '../../../src/contracts/conversation'
+import { useObject, type Unsent } from './objects-client'
+import { ConfirmDialog, RowActions } from './ui'
+
+const missing = '这个对话已不存在。列表已更新。'
+
+// The "⋯" in the conversation header renames or deletes the open conversation, as its row in the sidebar does. It is
+// there too when the sidebar is folded into the rail or closed on a narrow screen.
+export function ConversationActions({ userId, conversationId, title, onUnauthorized, onListChanged, onRefresh }: {
+  userId: string
+  conversationId: string
+  title: string
+  onUnauthorized: () => void
+  onListChanged: (list: ConversationList) => void
+  onRefresh: () => void
+}) {
+  const { send } = useObject('conversation', userId, onUnauthorized, { lazy: true, onChange: onListChanged })
+  const [open, setOpen] = useState<'rename' | 'delete' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [status, setStatus] = useState('')
+  const id = useId()
+  const actions = useRef<HTMLDivElement>(null)
+  const renameDialog = useRef<HTMLDialogElement>(null)
+  const deleted = useRef(false)
+  const focusActions = () => actions.current?.querySelector('button')?.focus()
+
+  useEffect(() => {
+    const dialog = renameDialog.current
+    if (open !== 'rename' || !dialog || dialog.open) return
+    dialog.showModal()
+    // The current title is selected, so typing replaces it.
+    const field = dialog.querySelector('input')
+    field?.focus()
+    field?.select()
+  }, [open])
+
+  async function run(command: Unsent<'conversation'>) {
+    setBusy(true)
+    setFailure('')
+    const outcome = await send(command)
+    setBusy(false)
+    if (outcome.ok) return true
+    if (outcome.reason === 'missing') {
+      setFailure(missing)
+      onRefresh()
+    } else if (outcome.reason !== 'signed_out') setFailure(outcome.problem)
+    return false
+  }
+
+  async function rename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const next = String(new FormData(event.currentTarget).get('title')).trim()
+    if (next !== title && !await run({ operation: 'rename', conversationId, title: next })) return
+    if (next !== title) setStatus('已重命名对话。')
+    renameDialog.current?.close()
+  }
+
+  async function remove() {
+    if (!await run({ operation: 'delete', conversationId })) return
+    deleted.current = true
+    setOpen(null)
+    // The workspace opens the most recent remaining conversation, as it does after a delete from the sidebar.
+    window.location.hash = '#/'
+  }
+
+  return <div className="conversation-actions" ref={actions}>
+    <p className="sr-only" role="status">{status}</p>
+    <RowActions label="这个对话的操作">{close => <>
+      <button type="button" onClick={() => { close(false); setFailure(''); setOpen('rename') }}>重命名</button>
+      <button type="button" className="danger" onClick={() => { close(false); setFailure(''); setOpen('delete') }}>删除</button>
+    </>}</RowActions>
+    <dialog ref={renameDialog} className="memory-dialog rename-dialog" aria-labelledby={id + '-title'}
+      onCancel={event => { if (busy) event.preventDefault() }} onClose={() => { setOpen(null); setFailure(''); focusActions() }}>
+      {open === 'rename' && <form onSubmit={event => void rename(event)} aria-busy={busy}>
+        <h2 id={id + '-title'}>重命名对话</h2>
+        <label htmlFor={id + '-input'}>对话标题</label>
+        <input id={id + '-input'} name="title" defaultValue={title} maxLength={conversationTitleLimit} required readOnly={busy}
+          aria-invalid={failure ? true : undefined} aria-describedby={failure ? id + '-error' : undefined} />
+        {failure && <p id={id + '-error'} role="alert" className="form-error">{failure}</p>}
+        <div className="memory-actions">
+          <button type="button" disabled={busy} onClick={() => renameDialog.current?.close()}>取消</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</button>
+        </div>
+      </form>}
+    </dialog>
+    <ConfirmDialog open={open === 'delete'} title="删除这个对话？" confirmLabel="删除对话" busyLabel="正在删除…" busy={busy}
+      error={open === 'delete' ? failure : ''} onConfirm={() => void remove()} onClose={() => {
+        setOpen(null)
+        setFailure('')
+        if (!deleted.current) focusActions()
+        deleted.current = false
+      }}>
+      <p>对话里的消息和回复会被删除，无法恢复。从这个对话保存的记忆会保留。</p>
+      <blockquote className="source-quote">{title}</blockquote>
+    </ConfirmDialog>
+  </div>
+}

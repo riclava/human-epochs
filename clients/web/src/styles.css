@@ -175,6 +175,8 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .sidebar .brand-mark { width: 1.05rem; height: 1.05rem; color: var(--color-ink); }
 .sidebar-content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .navigation-toggle { display: none; }
+.sidebar-toggle { flex-shrink: 0; width: var(--row-height); min-height: var(--row-height); padding: 0; margin-inline-end: calc(-1 * var(--space-1)); }
+.sidebar-toggle svg { width: 1.25rem; height: 1.25rem; }
 .workspace-link {
   display: flex;
   align-items: center;
@@ -196,6 +198,31 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 @media (hover: hover) { .workspace-link:hover, button.workspace-link:enabled:hover { background: var(--color-hover); } }
 .workspace-link[aria-current] { background: var(--color-selected); font-weight: 500; }
 .workspace-link[aria-current] svg { color: currentColor; }
+.workspace-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A keyboard shortcut written next to its action. Rows show it on hover or keyboard focus; touch screens never do. */
+.shortcut { flex-shrink: 0; color: var(--color-muted); font: 400 var(--text-caption)/1 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workspace-link .shortcut { margin-inline-start: auto; opacity: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .workspace-link:is(:hover, :focus-visible) .shortcut { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .shortcut { display: none; }
+}
+
+/* Folded on a wide screen, the sidebar keeps a rail of icons. Labels stay as accessible names and tooltips, and the
+   account menu opens wider than the rail. Narrow screens ignore the choice and keep their own overlay. */
+@media not all and (max-width: 45em) {
+  .workspace.has-rail { grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr); }
+  .has-rail .sidebar-brand { justify-content: center; padding-inline: 0; }
+  .has-rail .sidebar-toggle { margin: 0; }
+  .has-rail :is(.sidebar-home, .conversation-list, .sidebar-notice, .workspace-link .shortcut, .account-toggle > svg) { display: none; }
+  .has-rail :is(.workspace-link-label, .account-toggle-name) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .has-rail :is(.workspace-link, .account-toggle) { justify-content: center; padding: 0; }
+  .has-rail .account-menu { inset-inline: 0 auto; width: 15rem; }
+}
 
 /* The conversation list keeps its heading and new-conversation action in place and scrolls only the titles. */
 .conversation-list {
@@ -219,6 +246,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .conversation-group-toggle:enabled:hover { background: var(--color-hover); color: var(--color-ink); }
 .conversation-group ul { padding-inline-start: var(--space-2); }
 .conversation-item {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: var(--row-height);
@@ -227,22 +255,31 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 }
 @media (hover: hover) { .conversation-item:hover { background: var(--color-hover); } }
 .conversation-item:has(> a[aria-current]) { background: var(--color-selected); }
-.conversation-item { position: relative; }
 .conversation-item > a {
   flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center;
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); border-radius: var(--radius-control);
   color: var(--color-ink); font-size: var(--text-small); text-decoration: none;
 }
+/* The link covers the whole row, its time included, and the row draws its focus ring; "⋯" sits above the link. */
+.conversation-item > a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.conversation-item > a:focus-visible { outline: none; }
+.conversation-item:has(> a:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 .conversation-item > a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-item > a[aria-current] { font-weight: 500; }
-.conversation-item > a:focus-visible { outline-offset: -3px; }
-/* With a mouse, a row's actions appear on hover or focus; touch screens always show them. */
-@media (hover: hover) and (pointer: fine) {
-  .conversation-item .row-actions-toggle { opacity: 0; }
-  .conversation-item:is(:hover, :focus-within, :has(> a[aria-current])) .row-actions-toggle,
-  .conversation-item .row-actions-toggle[aria-expanded="true"] { opacity: 1; }
+.conversation-time {
+  display: none; flex-shrink: 0; min-width: 2rem; margin-inline-end: var(--space-2);
+  color: var(--color-muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap;
 }
-.conversation-item .row-actions { margin-inline-end: var(--space-1); }
+.conversation-item .row-actions { z-index: 1; margin-inline-end: var(--space-1); }
+/* With a mouse, a row says how recently it was used, and "⋯" takes the time's place on hover or focus, like Codex.
+   Touch screens always show "⋯" instead. */
+@media (hover: hover) and (pointer: fine) {
+  .conversation-time { display: block; }
+  .conversation-item .row-actions { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; }
+  .conversation-item .row-actions-toggle { opacity: 0; }
+  .conversation-item:is(:hover, :focus-within, :has(> a[aria-current]), :has([aria-expanded="true"])) .row-actions-toggle { opacity: 1; }
+  .conversation-item:is(:hover, :focus-within, :has(> a[aria-current]), :has([aria-expanded="true"])) .conversation-time { visibility: hidden; }
+}
 .conversation-rename button { min-height: 2rem; padding: var(--space-1) var(--space-3); font-size: var(--text-small); }
 .conversation-rename { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-1); padding: var(--space-1) 0; }
 .conversation-rename input { min-height: 2rem; padding: var(--space-1) var(--space-2); font-size: var(--text-small); }
@@ -280,9 +317,9 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
   background: var(--color-canvas);
   overflow-wrap: anywhere;
 }
+/* The title and its goal on the left, the conversation's "⋯" on the right, which stays on the first line. */
 .conversation-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
@@ -291,9 +328,11 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-canvas);
 }
-.conversation-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
+.conversation-title { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
 .conversation-header h1 { min-width: 0; font: 600 1rem/1.4 var(--font-display); }
-.conversation-mode { flex-shrink: 0; color: var(--color-muted); font-size: var(--text-caption); line-height: 1.6; }
+.conversation-actions { flex-shrink: 0; align-self: flex-start; margin-inline-end: calc(-1 * var(--space-2)); }
+.rename-dialog label { display: block; margin: var(--space-4) 0 var(--space-2); font-size: var(--text-small); font-weight: 600; }
+.rename-dialog input { width: 100%; }
 .conversation-pane:focus-visible, .workspace-link:focus-visible { outline-offset: -3px; }
 .source-quote figcaption { color: var(--color-muted); font-size: var(--text-caption); }
 .source-quote { margin: var(--space-3) 0 0; padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--color-control-border); }
@@ -317,7 +356,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .conversation-welcome h2 { font: 600 var(--text-hero)/1.3 var(--font-display); }
 .conversation-body:not(.has-history) { padding-block-start: clamp(var(--space-8), 22vh, 12rem); }
 .conversation-welcome p { margin-top: var(--space-2); color: var(--color-muted); }
-.conversation-starter { margin-top: var(--space-3); }
 .review-invite {
   margin-bottom: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -359,17 +397,21 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .conversation-composer textarea[aria-invalid="true"] { box-shadow: none; }
 .conversation-composer:has(textarea[aria-invalid="true"]) { border-color: var(--color-error); }
 .conversation-toolbar { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
-.conversation-toolbar > span { flex: 1; min-width: 0; font-size: var(--text-caption); color: var(--color-muted); }
+.composer-status { flex: 1; min-width: 0; font-size: var(--text-caption); color: var(--color-muted); }
 .conversation-toolbar button { flex: none; min-height: var(--control-height-compact); padding-inline: var(--space-3); font-size: var(--text-small); }
-/* Round icon buttons, like the attach and send buttons, keep a full touch target on coarse pointers. */
+/* Round icon buttons, like the attach, send and stop buttons, keep a full touch target on coarse pointers. */
 .conversation-toolbar :is(.icon-button, .send-message) { width: var(--control-height-compact); min-width: 0; padding: 0; border-radius: 50%; }
 .conversation-toolbar .icon-button svg { width: 1.25rem; height: 1.25rem; }
 .conversation-toolbar .send-message svg { width: 1.125rem; height: 1.125rem; }
-.conversation-toolbar .stop-reply { border-radius: var(--radius-pill); }
 @media (pointer: coarse) {
   .conversation-toolbar :is(.icon-button, .send-message) { width: var(--control-height); min-height: var(--control-height); }
 }
-/* Touch keyboards have no Shift + Enter, so the shortcut hint is shown only where a hardware keyboard is likely. */
+/* An empty conversation offers its suggestions and the memory settings beneath the composer. */
+.conversation-suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-4); }
+.suggestion-chip { min-height: var(--control-height-compact); padding-inline: var(--space-4); border-radius: var(--radius-pill); font-weight: 400; }
+.suggestion-chip svg { color: var(--color-muted); }
+.conversation-body:not(.has-history) .conversation-compose-wrap > .message-memory { justify-items: center; margin-top: var(--space-4); }
+/* Touch keyboards have no Shift + Enter, so the field describes that key only where a hardware keyboard is likely. */
 @media (pointer: coarse) {
   .keyboard-hint { display: none; }
 }
@@ -473,13 +515,21 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .memory-dialog p { margin-block: var(--space-2); }
 
 .agent-message { min-width: 0; }
-.agent-message > strong {
-  display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2);
-  color: var(--color-muted); font-size: var(--text-caption); font-weight: 600;
+/* Under a finished reply: copy it, and where a material explanation came from. With a mouse, only the latest reply
+   keeps the button showing; earlier ones show it on hover or focus. */
+.reply-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: 2rem;
+  margin-block-start: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); color: var(--color-muted); font-size: var(--text-caption);
 }
-.agent-message > strong::before {
-  content: ""; width: 1.25rem; height: 1.25rem; flex-shrink: 0; border-radius: var(--radius-control);
-  background: linear-gradient(90deg, var(--color-accent) 0 28%, transparent 28% 36%, var(--color-accent) 36% 64%, transparent 64% 72%, var(--color-accent) 72%) center / 62% 62% no-repeat, var(--color-accent-soft);
+.reply-actions button { width: 2rem; min-height: 2rem; padding: 0; }
+.reply-actions button svg { width: 1rem; height: 1rem; }
+.reply-copy-failed { color: var(--color-error); }
+@media (hover: hover) and (pointer: fine) {
+  .conversation-turn:not(:last-child) .reply-actions button { opacity: 0; }
+  .conversation-turn:is(:hover, :focus-within) .reply-actions button { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .reply-actions button { width: var(--control-height); min-height: var(--control-height); }
 }
 .reply-markdown { font-size: var(--text-body); line-height: 1.6; overflow-wrap: anywhere; }
 .reply-markdown > * + * { margin-block-start: var(--space-3); }
@@ -611,6 +661,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
   .sidebar.is-open .sidebar-brand { border-bottom: 1px solid var(--color-border); }
   .sidebar .brand { font-size: 1.2rem; }
   .navigation-toggle { display: inline-flex; flex-shrink: 0; width: var(--control-height); padding: 0; margin-inline-end: calc(-1 * var(--space-2)); color: var(--color-ink); }
+  .sidebar-toggle { display: none; }
   .navigation-toggle svg { width: 1.5rem; height: 1.5rem; }
   .sidebar-content { display: none; }
   .sidebar.is-open .sidebar-content { display: flex; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-top: var(--space-3); }

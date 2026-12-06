@@ -1,10 +1,12 @@
 import { useHash } from './use-hash'
 import type { ComponentType, ReactNode } from 'react'
+import type { ConversationList } from '../../../src/contracts/conversation'
 import type { User } from '../../../src/contracts/session'
 import { AccountView } from './AccountView'
 import { ActivityPage } from './ActivityPage'
 import { AgentSettings } from './AgentSettings'
 import { ConversationView } from './ConversationView'
+import { icons } from './icons'
 import { TodayView } from './TodayView'
 import { LibraryView } from './LibraryView'
 import { ConversationSearchView } from './ConversationSearchView'
@@ -25,8 +27,12 @@ export interface WorkspacePageProps {
   // The conversation in the address, or null while the workspace is choosing one.
   conversationId: string | null
   onConversationsChanged: () => void
+  // A command answered with the whole conversation list, which the sidebar shows at once.
+  onConversationsReplaced: (list: ConversationList) => void
   // The title from the conversation list, which updates first after a rename.
   conversationTitle?: string
+  // A conversation the user just started from the keyboard or with a mouse opens ready to type into.
+  focusComposer?: boolean
 }
 
 interface WorkspacePage {
@@ -40,9 +46,6 @@ interface WorkspacePage {
   matches?: (hash: string) => boolean
 }
 
-const icon = (paths: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
-  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths}</svg>
-
 const conversation: WorkspacePage = {
   href: '#/',
   title: '对话',
@@ -51,20 +54,11 @@ const conversation: WorkspacePage = {
   matches: hash => hash === '' || hash === '#/' || conversationRoute(hash) !== null,
 }
 
-const search: WorkspacePage = {
-  href: '#/search',
-  title: '搜索对话',
-  paneClassName: 'page-pane',
-  icon: icon(<><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>),
-  View: ConversationSearchView,
-  matches: hash => searchRoute(hash) !== null,
-}
-
 const today: WorkspacePage = {
   href: '#/today',
   title: '今天',
   paneClassName: 'page-pane',
-  icon: icon(<><circle cx="12" cy="12" r="3.5" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></>),
+  icon: icons.today,
   View: TodayView,
 }
 
@@ -72,16 +66,22 @@ const library: WorkspacePage = {
   href: '#/library',
   title: '资料库',
   paneClassName: 'page-pane',
-  icon: icon(<><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h3A1.5 1.5 0 0 1 10 5.5v13A1.5 1.5 0 0 1 8.5 20h-3A1.5 1.5 0 0 1 4 18.5z" />
-    <path d="m13.2 6.3 2.9-.8a1.5 1.5 0 0 1 1.8 1l3 11a1.5 1.5 0 0 1-1 1.9l-2.9.8a1.5 1.5 0 0 1-1.8-1.1l-3-11a1.5 1.5 0 0 1 1-1.8Z" /><path d="M4 8h6M4 16h6" /></>),
+  icon: icons.library,
   View: LibraryView,
   matches: hash => libraryRoute(hash) !== null,
 }
 
-// Listed in the sidebar in this order, after "新对话".
-const navigation = [search, today, library]
+// Listed in the sidebar in this order, after "新对话" and "搜索对话", which open a conversation and the command menu.
+const navigation = [today, library]
 
 const pages: readonly WorkspacePage[] = [...navigation, conversation, {
+  // Reached from the command menu, which searches titles; this page searches messages and replies too.
+  href: '#/search',
+  title: '搜索对话',
+  paneClassName: 'page-pane',
+  View: ConversationSearchView,
+  matches: hash => searchRoute(hash) !== null,
+}, {
   href: '#/activities',
   title: '活动',
   paneClassName: 'page-pane',
