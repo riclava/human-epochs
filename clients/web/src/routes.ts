@@ -13,6 +13,25 @@ export function conversationTurnRoute(hash: string) {
   return conversationPath.exec(hash.toLowerCase())?.[2] ?? null
 }
 
+// The library keeps one section per kind of object the user owns.
+export const librarySections = ['conversations', 'materials', 'memories', 'goals', 'reviews', 'delegations', 'activities'] as const
+export type LibrarySection = typeof librarySections[number]
+export const libraryHref = (section?: LibrarySection) => (section ? `#/library/${section}` : '#/library') as `#/${string}`
+
+// "all" for the overview, a section, or null for an address outside the library.
+export function libraryRoute(hash: string): LibrarySection | 'all' | null {
+  const match = /^#\/library(?:\/([a-z]+))?$/u.exec(hash)
+  if (!match) return null
+  if (!match[1]) return 'all'
+  return librarySections.find(section => section === match[1]) ?? null
+}
+
+const activityPath = new RegExp(`^#/activities/(${uuid})$`, 'u')
+export const activityHref = (activityId: string) => `#/activities/${activityId}` as const
+export function activityRoute(hash: string) {
+  return activityPath.exec(hash.toLowerCase())?.[1] ?? null
+}
+
 export const searchHref = (query = '') => (query ? `#/search?q=${encodeURIComponent(query)}` : '#/search') as `#/${string}`
 
 export function searchRoute(hash: string) {

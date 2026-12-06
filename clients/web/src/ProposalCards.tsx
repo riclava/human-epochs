@@ -5,6 +5,7 @@ import type {
 import { delegationActionLabels, memoryKindLabels, type DelegationGrant, type DelegationView } from '../../../src/contracts/delegation'
 import type { LearningGoal } from '../../../src/contracts/learning-goal'
 import type { Unsent } from './objects-client'
+import { libraryHref } from './routes'
 
 // What proposal cards in a conversation act with: the user's goals and grants, and what became of each proposal.
 export interface Proposals {
@@ -60,8 +61,8 @@ export function GoalProposalCard({ block, requestId }: { block: GoalProposalBloc
     <p className="goal-proposal-label">提议的学习目标</p>
     <h3 id={headingId}>{block.title}</h3>
     {block.motivation && <p>为什么想学：{block.motivation}</p>}
-    {taken ? <p className="goal-proposal-state" role="status">已设为学习目标。<a href="#/goals">查看学习目标</a></p>
-      : sameTitle ? <p className="goal-proposal-state">已有同名的学习目标。<a href="#/goals">查看学习目标</a></p>
+    {taken ? <p className="goal-proposal-state" role="status">已设为学习目标。<a href={libraryHref('goals')}>查看学习目标</a></p>
+      : sameTitle ? <p className="goal-proposal-state">已有同名的学习目标。<a href={libraryHref('goals')}>查看学习目标</a></p>
       : <Actions headingId={headingId} label="设为学习目标" busyLabel="正在保存…" disabled={!proposals?.goals} busy={busy} failure={failure}
         onConfirm={() => void accept()} />}
   </section>
@@ -85,8 +86,8 @@ export function GoalProgressCard({ block }: { block: GoalProgressBlock }) {
     <p>{block.progress}</p>
     {proposals?.goals && !goal ? <p className="goal-proposal-state">这个目标已删除。</p>
       : proposals?.outcomes[block.id] === 'delegated'
-        ? <p className="goal-proposal-state">已直接更新，不用你确认。<a href="#/delegations">查看或撤销</a></p>
-      : goal?.progress === block.progress ? <p className="goal-proposal-state" role="status">已更新为目前进展。<a href="#/goals">查看学习目标</a></p>
+        ? <p className="goal-proposal-state">已直接更新，不用你确认。<a href={libraryHref('delegations')}>查看或撤销</a></p>
+      : goal?.progress === block.progress ? <p className="goal-proposal-state" role="status">已更新为目前进展。<a href={libraryHref('goals')}>查看学习目标</a></p>
       : <>
         {goal?.progress && <p className="goal-proposal-state">原来的进展：{goal.progress}</p>}
         <Actions headingId={headingId} label="更新目前进展" busyLabel="正在保存…" disabled={!goal} busy={busy} failure={failure}
@@ -120,7 +121,7 @@ export function DelegationProposalCard({ block, requestId }: { block: Delegation
     <h3 id={headingId}>{delegationActionLabels[block.action]}{goal ? `：${goal.title}` : ''}</h3>
     {block.memoryKinds && <p>可以保存：{block.memoryKinds.map(kind => memoryKindLabels[kind]).join('、')}</p>}
     <p>{block.days} 天内最多 {block.maxUses} 次{block.reason ? ` · ${block.reason}` : ''}</p>
-    {taken ? <p className="goal-proposal-state" role="status">已授权。<a href="#/delegations">查看代办授权</a></p>
+    {taken ? <p className="goal-proposal-state" role="status">已授权。<a href={libraryHref('delegations')}>查看代办授权</a></p>
       : needsEmail ? <p className="goal-proposal-state">邮件提醒需要先确认邮箱。<a href="#/account">去账号设置</a></p>
       : <>
         <p className="goal-proposal-state">授权后，Agent 会在期限和次数内直接去做，不再每次询问。做过的事都记在「代办授权」里，可以撤销。</p>
@@ -142,8 +143,8 @@ export function ReviewScheduleCard({ block, requestId }: { block: ReviewSchedule
     <p className="goal-proposal-label">{outcome === 'delegated' ? '按代办授权调整了复习时间' : '提议调整复习时间'}</p>
     <h3 id={headingId}>{block.topic}</h3>
     <p>改到 {block.afterDays} 天后</p>
-    {outcome === 'delegated' ? <p className="goal-proposal-state">已直接改期，不用你确认。<a href="#/delegations">查看或撤销</a></p>
-      : outcome === 'accepted' ? <p className="goal-proposal-state" role="status">已改期。<a href="#/learning">查看学习记录</a></p>
+    {outcome === 'delegated' ? <p className="goal-proposal-state">已直接改期，不用你确认。<a href={libraryHref('delegations')}>查看或撤销</a></p>
+      : outcome === 'accepted' ? <p className="goal-proposal-state" role="status">已改期。<a href={libraryHref('reviews')}>查看复习记录</a></p>
       : <Actions headingId={headingId} label="改期" busyLabel="正在改期…" disabled={!proposals} busy={busy} failure={failure}
         onConfirm={() => void move()} />}
   </section>

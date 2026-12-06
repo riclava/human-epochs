@@ -35,7 +35,10 @@ export function ConversationGoalPicker({ userId, conversationId, goalId, onChang
   }
 
   return <div className="conversation-goal">
-    <label htmlFor={id}>学习目标</label>
+    <label htmlFor={id} className="sr-only">学习目标</label>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r=".8" fill="currentColor" />
+    </svg>
     <select id={id} value={goalId ?? ''} disabled={busy || !goals} onChange={event => void choose(event.target.value)}
       aria-describedby={failure ? id + '-error' : undefined}>
       <option value="">不归入目标</option>

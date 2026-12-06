@@ -78,7 +78,7 @@ test('应用可以安装，开启复习提醒后到期的复习会推送到这�
     await expect.poll(async () => (await user.pool.query('SELECT 1 FROM push_subscriptions WHERE user_id = $1', [user.id])).rowCount).toBe(1)
 
     // Start a discussion so a review is scheduled, then make it due; the server's background job sends the reminder.
-    await page.getByRole('link', { name: '对话', exact: true }).click()
+    await page.getByRole('link', { name: 'Human Epochs 对话' }).click()
     await page.getByRole('button', { name: /^聊聊《/u }).click()
     await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
     await expect(page.getByRole('log', { name: '对话记录' })).toContainText('这是转述。')

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   objectPaths, type CommandRefusal, type CommandResponse, type ObjectCommands, type ObjectResults, type ObjectType, type ObjectViews,
 } from '../../../src/contracts/objects'
@@ -56,13 +56,21 @@ export async function sendCommand<T extends ObjectType>(type: T, userId: string,
 
 // One object's view, kept current by the commands that change it. A refused command reloads the view, so the next
 // attempt starts from what another device saved.
-export function useObject<T extends ObjectType>(type: T, userId: string, onUnauthorized: () => void, { initial = null, lazy = false }: {
+export function useObject<T extends ObjectType>(type: T, userId: string, onUnauthorized: () => void, { initial = null, lazy = false, onChange }: {
   // A view already read elsewhere, such as the library, so the page does not read it twice.
   initial?: ObjectViews[T] | null
   // Only sends commands; the view is read when a command answers or a refusal asks for it.
   lazy?: boolean
+  // Told about every newer view, so a page holding several objects stays current.
+  onChange?: (view: ObjectViews[T]) => void
 } = {}) {
-  const [view, setView] = useState<ObjectViews[T] | null>(initial)
+  const [view, setCurrent] = useState<ObjectViews[T] | null>(initial)
+  const listener = useRef(onChange)
+  listener.current = onChange
+  const setView = useCallback((next: ObjectViews[T]) => {
+    setCurrent(next)
+    listener.current?.(next)
+  }, [])
   const [loadError, setLoadError] = useState(false)
   const ids = useCommandIds()
 
@@ -75,7 +83,7 @@ export function useObject<T extends ObjectType>(type: T, userId: string, onUnaut
       if (error instanceof HttpError && error.status === 401) onUnauthorized()
       else setLoadError(true)
     }
-  }, [type, userId, onUnauthorized])
+  }, [type, userId, onUnauthorized, setView])
 
   useEffect(() => {
     if (initial || lazy) return
@@ -99,7 +107,7 @@ export function useObject<T extends ObjectType>(type: T, userId: string, onUnaut
       if (!lazy && error instanceof HttpError && (error.status === 409 || error.status === 404)) void load()
       return { ok: false, ...await refusalOf(error) }
     }
-  }, [type, userId, onUnauthorized, load, lazy])
+  }, [type, userId, onUnauthorized, load, lazy, setView])
 
   // Returns null on success, or what to tell the user.
   const run = useCallback(async (command: Unsent<T>) => {

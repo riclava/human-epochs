@@ -25,9 +25,9 @@ npm run dev
 
 默认使用本地学习引导，根据对话帮助用户梳理学习目标和第一步。要启用模型回复，在服务端 `.env` 中设置 `MODEL_API_KEY`，按供应商填写 `MODEL_BASE_URL` 和 `MODEL_ID`，然后重启服务端。在线模式会把当前问题、相关前文和本轮获准的记忆发送到配置的模型服务。后台摘要任务也会向该模型发送所选用户原话。[配置示例](.env.example)
 
-已有账号可通过 `AGENT_SETTINGS_ADMIN_EMAILS` 获得运行设置权限。多个邮箱用英文逗号分隔，变更名单后重启服务。开发配置示例授权 Alice。登录后从侧栏进入「运行设置」，可调整模型生成、上下文与材料、执行预算。保存后，新的在线模型尝试会读取同一份设置。[运行参数契约](docs/architecture.md#运行设置)
+已有账号可通过 `AGENT_SETTINGS_ADMIN_EMAILS` 获得运行设置权限。多个邮箱用英文逗号分隔，变更名单后重启服务。开发配置示例授权 Alice。登录后从侧栏底部的账号菜单进入「运行设置」，可调整模型生成、上下文与材料、执行预算。保存后，新的在线模型尝试会读取同一份设置。[运行参数契约](docs/architecture.md#运行设置)
 
-登录页提供注册入口，由 `.env` 中的 `REGISTRATION_ENABLED` 控制，设为 `false` 时只能使用已有账号。登录后点侧栏底部的名字进入「账号设置」，可以改名字、改密码或删除账号。
+登录页提供注册入口，由 `.env` 中的 `REGISTRATION_ENABLED` 控制，设为 `false` 时只能使用已有账号。登录后点侧栏底部的名字，从账号菜单进入「账号设置」，可以改名字、改密码或删除账号。
 
 管理员可在 Web 的「模型连接」直接填写 OpenAI 兼容服务的 Base URL、API Key 和模型 ID。首次从 Web 保存 API Key 前，在服务端 `.env` 配置通过 `openssl rand -base64 32` 生成的 `MODEL_CREDENTIAL_ENCRYPTION_KEY` 并重启。该值用于加密已保存的 API Key，同一部署的服务实例共用。使用同一地址时可将 API Key 留空，更换地址时填写该地址的密钥。内网或本机模型可通过 `MODEL_ALLOWED_PRIVATE_BASE_URLS` 明确配置完整地址。AI 设置助手可以建议模型 ID 和运行参数，Base URL 与 API Key 由管理员手工填写。[配置示例](.env.example)
 
@@ -69,7 +69,7 @@ echo '<至少 10 位的密码>' | docker compose -f compose.production.yaml exec
 
 ## 当前交付
 
-Web 提供文字对话、跨端续读、消息重试和显式停止回复。服务进程将对话收件、模型耗时与用量、工具结果和发布状态记录到标准错误流。 [架构设计](docs/architecture.md#6-可观测性与验收)
+Web 提供文字对话、跨端续读、消息重试和显式停止回复。对话、材料、记忆、学习目标、复习、代办授权和活动集中在「资料库」里查看和整理。服务进程将对话收件、模型耗时与用量、工具结果和发布状态记录到标准错误流。 [架构设计](docs/architecture.md#6-可观测性与验收)
 
 服务端提供材料讨论、活动接续、活动内问答和提示领取。活动内问答可跨端回看，活动详情返回已领提示。[技术选型](docs/technology-choices.md) · [架构设计](docs/architecture.md)
 

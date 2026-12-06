@@ -67,7 +67,8 @@ test('对话里接受代办授权后，Agent 直接更新目标进展，可以�
     expect(await progress()).toBe('我能区分冷锋和暖锋')
 
     // The page lists the grant and what was done under it; one update and then the grant are undone.
-    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '代办授权' }).click()
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
+    await page.getByRole('navigation', { name: '资料类型' }).getByRole('link', { name: /^代办授权/u }).click()
     const grants = page.getByRole('region', { name: '授权' })
     await expect(grants.getByRole('listitem')).toContainText('已用 1 / 5 次')
     const records = page.getByRole('region', { name: '代办记录' })
@@ -76,6 +77,7 @@ test('对话里接受代办授权后，Agent 直接更新目标进展，可以�
     await expect(records).toContainText('已撤销')
     await expect(records.getByRole('button', { name: /^撤销这次代办/u })).toHaveCount(0)
     expect(await progress()).toBe('认识了等压线')
+    await grants.getByRole('button', { name: '更新目标进展 的操作' }).click()
     await grants.getByRole('button', { name: '撤销授权：更新目标进展' }).click()
     await expect(grants.getByRole('listitem')).toContainText('已撤销')
 

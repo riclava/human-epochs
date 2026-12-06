@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { TodayGoal, TodayPending, TodayView as Today } from '../../../src/contracts/today'
 import { HttpError, request } from './api'
 import { startConversationDraft } from './conversation-draft'
-import { conversationHref, conversationTurnHref } from './routes'
+import { conversationHref, conversationTurnHref, libraryHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
 
 const resultText = { recalled: '独立答出', partial: '部分答出', forgotten: '没想起来' }
@@ -69,7 +69,7 @@ export function TodayView({ userId, onUnauthorized, heading }: WorkspacePageProp
         <h2 id="today-goals">进行中的目标</h2>
         {today.goals.length
           ? <ul className="today-goals">{today.goals.map(goal => <GoalRow key={goal.id} goal={goal} userId={userId} />)}</ul>
-          : <p className="learning-empty">还没有进行中的目标。<a href="#/goals">添加学习目标</a>后，可以从这里接着学。</p>}
+          : <p className="learning-empty">还没有进行中的目标。<a href={libraryHref('goals')}>添加学习目标</a>后，可以从这里接着学。</p>}
       </section>
       {today.pending.length > 0 && <section className="today-section" aria-labelledby="today-pending">
         <h2 id="today-pending">待确认</h2>

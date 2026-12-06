@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import {
-  activeLearningGoalLimit, goalNoteLimit, goalTitleLimit, type LearningGoal,
-} from '../../../src/contracts/learning-goal'
+import { activeLearningGoalLimit, goalNoteLimit, goalTitleLimit, type LearningGoal } from '../../../src/contracts/learning-goal'
+import type { LibrarySectionProps } from './LibraryView'
 import { useObject, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
-import type { WorkspacePageProps } from './workspace-pages'
+import { ConfirmDialog, matchesQuery, RowActions } from './ui'
 
 type Status = LearningGoal['status']
 type Fields = Pick<LearningGoal, 'title' | 'motivation' | 'progress'>
@@ -15,10 +14,10 @@ const groups: { status: Status; title: string; empty?: string }[] = [
   { status: 'paused', title: '已暂停' },
   { status: 'done', title: '已完成' },
 ]
-const statusActions: Record<Status, { status: Status; label: string }[]> = {
-  active: [{ status: 'done', label: '标记完成' }, { status: 'paused', label: '暂停' }],
-  paused: [{ status: 'active', label: '继续' }, { status: 'done', label: '标记完成' }],
-  done: [{ status: 'active', label: '重新开始' }],
+const statusActions: Record<Status, { status: Status; label: string; done: string }[]> = {
+  active: [{ status: 'done', label: '标记完成', done: '已完成' }, { status: 'paused', label: '暂停', done: '已暂停' }],
+  paused: [{ status: 'active', label: '继续', done: '已移到进行中' }, { status: 'done', label: '标记完成', done: '已完成' }],
+  done: [{ status: 'active', label: '重新开始', done: '已移到进行中' }],
 }
 
 const read = (event: FormEvent<HTMLFormElement>): Fields => {
@@ -33,7 +32,7 @@ function GoalFields({ prefix, goal, error }: { prefix: string; goal?: Fields; er
   return <>
     <label htmlFor={prefix + '-title'}>想学会什么</label>
     <input id={prefix + '-title'} name="title" required maxLength={goalTitleLimit} defaultValue={goal?.title}
-      placeholder="例如：看懂天气图" aria-invalid={!!error || undefined} aria-describedby={errorId} />
+      placeholder="看懂天气图" aria-invalid={!!error || undefined} aria-describedby={errorId} />
     <label htmlFor={prefix + '-motivation'}>为什么想学（可选）</label>
     <textarea id={prefix + '-motivation'} name="motivation" rows={2} maxLength={goalNoteLimit} defaultValue={goal?.motivation} />
     <label htmlFor={prefix + '-progress'}>目前学到哪里（可选）</label>
@@ -47,28 +46,31 @@ const resultText = { recalled: '独立答出', partial: '部分答出', forgotte
 // What has happened under the goal and where to continue: its recent conversations, with due reviews marked.
 function GoalActivity({ goal }: { goal: LearningGoal }) {
   const { activity } = goal
-  if (!activity.conversationCount) return <p className="goal-activity">还没有对话归入这个目标。在对话标题下方选择「学习目标」即可归入。</p>
+  if (!activity.conversationCount) return <p className="object-detail">还没有对话归入这个目标。在对话标题旁的「学习目标」里选择它即可归入。</p>
   const facts = [`${activity.conversationCount} 个对话`, activity.reviewTopics && `${activity.reviewTopics} 个复习主题`,
     activity.dueReviews && `${activity.dueReviews} 个复习已到期`, activity.latestResult && `最近一次复习：${resultText[activity.latestResult]}`]
   return <div className="goal-activity">
-    <p>{facts.filter(Boolean).join(' · ')}</p>
+    <p className="object-detail">{facts.filter(Boolean).join(' · ')}</p>
     <ul aria-label={`${goal.title} 的最近对话`}>{activity.conversations.map(item => <li key={item.id}>
-      <a href={conversationHref(item.id)}>{item.title}</a>{item.reviewDue && <span className="goal-badge">有复习到期</span>}
+      <a href={conversationHref(item.id)}>{item.title}</a>{item.reviewDue && <span className="object-tag">有复习到期</span>}
     </li>)}</ul>
   </div>
 }
 
 function GoalItem({ goal, busy, run, onDelete, onMoved }: {
-  goal: LearningGoal; busy: boolean; run: (command: Unsent<'goal'>) => Promise<string | null>; onDelete: (goal: LearningGoal) => void
+  goal: LearningGoal; busy: boolean; run: (command: Unsent<'goal'>) => Promise<string | null>
+  // Names the actions button, so cancelling the confirmation returns focus there.
+  onDelete: (goal: LearningGoal, actions: HTMLElement | null) => void
   // A status change moves the goal to another group, so focus goes somewhere that stays.
   onMoved: (message: string) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  const editButton = useRef<HTMLButtonElement>(null)
+  const item = useRef<HTMLLIElement>(null)
   const update = (fields: Fields, status: Status) =>
     run({ operation: 'update', id: goal.id, expectedRevision: goal.revision,
       title: fields.title, motivation: fields.motivation, progress: fields.progress, status })
+  const focusActions = () => requestAnimationFrame(() => item.current?.querySelector<HTMLButtonElement>('.row-actions-toggle')?.focus())
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -76,50 +78,54 @@ function GoalItem({ goal, busy, run, onDelete, onMoved }: {
     setError(problem ?? '')
     if (!problem) {
       setEditing(false)
-      requestAnimationFrame(() => editButton.current?.focus())
+      focusActions()
     }
   }
 
   const prefix = 'goal-' + goal.id
-  if (editing) return <li className="goal-item">
+  if (editing) return <li className="goal-item object-row is-editing" ref={item}>
     <form className="goal-form" onSubmit={event => void save(event)} aria-label={`修改目标 ${goal.title}`}>
       <GoalFields prefix={prefix} goal={goal} error={error} />
-      <div className="goal-actions">
+      <div className="form-actions">
         <button type="submit" className="primary" disabled={busy}>保存</button>
-        <button type="button" disabled={busy} onClick={() => { setEditing(false); setError('') }}>取消</button>
+        <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(''); focusActions() }}>取消</button>
       </div>
     </form>
   </li>
-  return <li className="goal-item">
-    <h3>{goal.title}</h3>
-    {goal.motivation && <p><span className="goal-field">为什么想学</span>{goal.motivation}</p>}
-    {goal.progress && <p><span className="goal-field">目前进展</span>{goal.progress}</p>}
-    <GoalActivity goal={goal} />
-    {error && <p role="alert" className="form-error">{error}</p>}
-    <div className="goal-actions">
-      {statusActions[goal.status].map(action => <button key={action.status} type="button" disabled={busy}
-        onClick={() => void update(goal, action.status).then(problem => {
-          setError(problem ?? '')
-          if (!problem) onMoved(`「${goal.title}」已${action.label === '标记完成' ? '完成' : action.label === '暂停' ? '暂停' : '移到进行中'}。`)
-        })}
-        aria-label={`${action.label}：${goal.title}`}>{action.label}</button>)}
-      <button ref={editButton} type="button" disabled={busy} onClick={() => setEditing(true)} aria-label={`修改：${goal.title}`}>修改</button>
-      <button type="button" disabled={busy} onClick={() => onDelete(goal)} aria-label={`删除：${goal.title}`}>删除</button>
+  return <li className="goal-item object-row" ref={item}>
+    <div className="object-main">
+      <h3 className="object-title">{goal.title}</h3>
+      {goal.motivation && <p className="object-field"><span className="goal-field">为什么想学</span>{goal.motivation}</p>}
+      {goal.progress && <p className="object-field"><span className="goal-field">目前进展</span>{goal.progress}</p>}
+      <GoalActivity goal={goal} />
+      {error && <p role="alert" className="form-error">{error}</p>}
     </div>
+    <RowActions label={goal.title + ' 的操作'}>{close => <>
+      <button type="button" disabled={busy} onClick={() => { close(false); setEditing(true) }} aria-label={`修改：${goal.title}`}>修改</button>
+      {statusActions[goal.status].map(action => <button key={action.status} type="button" disabled={busy} aria-label={`${action.label}：${goal.title}`}
+        onClick={() => {
+          close(false)
+          void update(goal, action.status).then(problem => {
+            setError(problem ?? '')
+            if (problem) focusActions()
+            else onMoved(`「${goal.title}」${action.done}。`)
+          })
+        }}>{action.label}</button>)}
+      <button type="button" className="danger" disabled={busy} onClick={() => { close(false); onDelete(goal, item.current?.querySelector<HTMLElement>('.row-actions-toggle') ?? null) }} aria-label={`删除：${goal.title}`}>删除</button>
+    </>}</RowActions>
   </li>
 }
 
-export function LearningGoalsView({ userId, onUnauthorized, heading }: WorkspacePageProps) {
-  const { view, loadError, reload, run } = useObject('goal', userId, onUnauthorized)
+export function LibraryGoals({ userId, onUnauthorized, initial, onChange, query, headingRef }: LibrarySectionProps<'goal'>) {
+  const { view, loadError, reload, run } = useObject('goal', userId, onUnauthorized, { initial, onChange })
   const goals = view?.goals ?? null
   const [busy, setBusy] = useState(false)
   const [addError, setAddError] = useState('')
   const [deleting, setDeleting] = useState<LearningGoal | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [announcement, setAnnouncement] = useState('')
-  const dialog = useRef<HTMLDialogElement>(null)
-  const headingRef = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (deleting) dialog.current?.showModal() }, [deleting])
+  const deleted = useRef(false)
+  const returnFocus = useRef<HTMLElement | null>(null)
 
   const guarded = async (command: Unsent<'goal'>) => {
     setBusy(true)
@@ -144,8 +150,8 @@ export function LearningGoalsView({ userId, onUnauthorized, heading }: Workspace
     setDeleteError(problem ?? '')
     if (problem) return
     setAnnouncement(`已删除「${deleting.title}」。`)
-    dialog.current?.close()
-    headingRef.current?.focus()
+    deleted.current = true
+    setDeleting(null)
   }
 
   function moved(message: string) {
@@ -154,45 +160,42 @@ export function LearningGoalsView({ userId, onUnauthorized, heading }: Workspace
   }
 
   const active = goals?.filter(goal => goal.status === 'active').length ?? 0
-  return <div className="settings-content goals-page">
-    <header className="settings-heading">
-      <h1 id={heading.id} ref={headingRef} tabIndex={-1}>{heading.text}</h1>
-      <p>写下想长期学会的事。使用在线模型时，进行中的目标会作为背景交给 Agent，讲解和建议会联系到这些目标；暂停或完成后不再提供。</p>
-    </header>
+  const shown = goals?.filter(goal => matchesQuery(query, goal.title, goal.motivation, goal.progress)) ?? []
+  return <div className="goals-page">
     <p role="status" className="sr-only">{announcement}</p>
     {loadError && <div className="notice notice-error">
       <p role="alert">暂时无法读取学习目标。请检查网络连接后重试。</p>
       <button type="button" onClick={() => void reload()}>重新读取</button>
     </div>}
     {goals && <>
+      {query && !shown.length && <p className="empty-state">没有找到「{query}」相关的学习目标。</p>}
       {groups.map(group => {
-        const items = goals.filter(goal => goal.status === group.status)
-        if (!items.length && !group.empty) return null
-        return <section key={group.status} className="goal-group" aria-labelledby={'goals-' + group.status}>
+        const items = shown.filter(goal => goal.status === group.status)
+        if (!items.length && (!group.empty || query)) return null
+        return <section key={group.status} className="object-group" aria-labelledby={'goals-' + group.status}>
           <h2 id={'goals-' + group.status}>{group.title}{group.status === 'active' && `（${active}/${activeLearningGoalLimit}）`}</h2>
-          {items.length ? <ul className="goal-list">{items.map(goal =>
+          {items.length ? <ul className="object-list goal-list">{items.map(goal =>
             <GoalItem key={goal.id} goal={goal} busy={busy} run={guarded} onMoved={moved}
-              onDelete={target => { setDeleteError(''); setDeleting(target) }} />)}</ul>
-            : <p className="learning-empty">{group.empty}</p>}
+              onDelete={(target, actions) => { setDeleteError(''); returnFocus.current = actions; setDeleting(target) }} />)}</ul>
+            : <p className="empty-state">{group.empty}</p>}
         </section>
       })}
-      <section className="goal-group" aria-labelledby="goal-add-title">
+      <section className="object-group" aria-labelledby="goal-add-title">
         <h2 id="goal-add-title">添加目标</h2>
-        <form className="goal-form" onSubmit={event => void add(event)}>
+        <form className="goal-form object-form" onSubmit={event => void add(event)}>
           <GoalFields prefix="goal-new" error={addError} />
-          <div className="goal-actions"><button type="submit" className="primary" disabled={busy}>添加目标</button></div>
+          <div className="form-actions"><button type="submit" className="primary" disabled={busy}>添加目标</button></div>
         </form>
       </section>
     </>}
-    <dialog ref={dialog} className="memory-dialog" aria-labelledby="goal-delete-title"
-      onCancel={event => { if (busy) event.preventDefault() }} onClose={() => setDeleting(null)}>
-      <h2 id="goal-delete-title">删除这个目标？</h2>
+    <ConfirmDialog open={!!deleting} title="删除这个目标？" confirmLabel="删除目标" busyLabel="正在删除…" busy={busy} error={deleteError}
+      onConfirm={() => void remove()} onClose={() => {
+        setDeleting(null)
+        if (deleted.current) headingRef.current?.focus()
+        else returnFocus.current?.focus()
+        deleted.current = false
+      }}>
       {deleting && <p>「{deleting.title}」和它的说明会被删除，Agent 之后不会再参考它。对话内容不受影响。</p>}
-      {deleteError && <p role="alert" className="form-error">{deleteError}</p>}
-      <div className="memory-actions">
-        <button type="button" autoFocus disabled={busy} onClick={() => dialog.current?.close()}>取消</button>
-        <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>{busy ? '正在删除…' : '删除目标'}</button>
-      </div>
-    </dialog>
+    </ConfirmDialog>
   </div>
 }

@@ -158,11 +158,8 @@ export function AttachMaterialDialog({ userId, budget, inDiscussion, disabled, o
 
   const tooLong = text.trim().length > room
   return <>
-    <button ref={opener} type="button" className="attach-material" disabled={disabled} onClick={open}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
-      </svg>
-      附加原文
+    <button ref={opener} type="button" className="attach-material icon-button" disabled={disabled} onClick={open} aria-label="附加原文" title="附加原文">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
     </button>
     {/* The composer is itself a form, so the dialog and its form live outside it. */}
     {createPortal(<dialog ref={dialog} className="material-dialog" aria-labelledby={id + '-title'} onClose={() => {

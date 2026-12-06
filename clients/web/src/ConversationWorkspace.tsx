@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { User } from '../../../src/contracts/session'
-import { ConversationListPanel } from './ConversationListPanel'
-import { useConversationList } from './useConversationList'
 import { hasTodayContent, type TodayView } from '../../../src/contracts/today'
+import { AccountMenu } from './AccountMenu'
 import { request } from './api'
+import { ConversationListPanel } from './ConversationListPanel'
+import { useObject } from './objects-client'
 import { useReminderRenewal } from './ReviewReminders'
+import { useConversationList } from './useConversationList'
 import { conversationHref, useWorkspacePages } from './workspace-pages'
+
+const newConversationIcon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+  strokeLinejoin="round" aria-hidden="true"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
 
 export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, onAccountDeleted, onSignOut, brand }: {
   user: User
@@ -17,8 +22,10 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   brand: ReactNode
 }) {
   const [navigationOpen, setNavigationOpen] = useState(false)
-  const { current, available, home, conversationId } = useWorkspacePages(user)
+  const { hash, current, navigation, home, conversationId } = useWorkspacePages(user)
   const conversations = useConversationList(user.id, onUnauthorized)
+  // Goals name the groups of the conversation list.
+  const goals = useObject('goal', user.id, onUnauthorized)
   useReminderRenewal(user.id)
   const { href, title, paneClassName, View } = current
   const heading = { id: 'workspace-heading', text: title }
@@ -33,16 +40,27 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
     previousLocation.current = location
   }, [location, home.href])
 
+  // The library and Today can start, move and delete conversations, so the list and its goals are read again on
+  // every page change.
+  const visited = useRef(hash)
+  const { refresh: refreshConversations } = conversations
+  const { reload: reloadGoals } = goals
+  useEffect(() => {
+    if (visited.current === hash) return
+    visited.current = hash
+    refreshConversations()
+    void reloadGoals()
+  }, [hash, refreshConversations, reloadGoals])
+
   // Opening the workspace without an address goes to Today when something is waiting there, and otherwise to the most
-  // recent conversation, or a new one when there is none. Only the first visit is diverted: choosing "对话" later opens
-  // a conversation.
-  // Entering through any other address already counts as having entered.
+  // recent conversation, or a new one when there is none. Only the first visit is diverted: entering through any other
+  // address already counts as having entered.
   const enteredWorkspace = useRef(!['', '#/'].includes(window.location.hash))
   useEffect(() => {
     if (current !== home || conversationId || !conversations.loaded) return
-    const open = (hash: string) => {
+    const open = (target: string) => {
       enteredWorkspace.current = true
-      window.location.replace(hash)
+      window.location.replace(target)
     }
     const latest = () => open(conversationHref(conversations.items[0]?.conversationId ?? crypto.randomUUID()))
     if (enteredWorkspace.current) return latest()
@@ -89,23 +107,19 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
           </button>
         </div>
         <div className="sidebar-content" id="workspace-navigation">
-          <nav aria-label="主导航">
-            {available.filter(page => page.inNavigation ?? true).map(page => <a key={page.href} className="workspace-link" href={page.href}
+          <nav aria-label="主导航" className="sidebar-nav">
+            <button type="button" className="workspace-link" onClick={startConversation}>{newConversationIcon}新对话</button>
+            {navigation.map(page => <a key={page.href} className="workspace-link" href={page.href}
               aria-current={page === current ? 'page' : undefined} onClick={onNavigationClick}>
               {page.icon}{page.title}
             </a>)}
           </nav>
-          <ConversationListPanel userId={user.id} items={conversations.items} loaded={conversations.loaded} error={conversations.error}
-            currentId={conversationId} onReplace={conversations.replace} onRefresh={conversations.refresh}
-            onNavigate={onNavigationClick} onStart={startConversation} onUnauthorized={onUnauthorized} />
+          <ConversationListPanel userId={user.id} items={conversations.items} goals={goals.view?.goals ?? null}
+            loaded={conversations.loaded} error={conversations.error} currentId={conversationId}
+            onReplace={conversations.replace} onRefresh={conversations.refresh} onNavigate={onNavigationClick}
+            onUnauthorized={onUnauthorized} />
           {user.emailVerified === false && <a className="sidebar-notice" href="#/account" onClick={onNavigationClick}>邮箱还没有确认</a>}
-          <div className="sidebar-account">
-            <a href="#/account" className="account-link" onClick={onNavigationClick}
-              aria-current={href === '#/account' ? 'page' : undefined} aria-label={`账号设置：${user.displayName}`}>
-              <span className="avatar" aria-hidden="true">{Array.from(user.displayName)[0]}</span><span>{user.displayName}</span>
-            </a>
-            <button type="button" className="quiet" onClick={onSignOut}>退出</button>
-          </div>
+          <AccountMenu user={user} currentHash={hash} onNavigate={onNavigationClick} onSignOut={onSignOut} />
         </div>
       </aside>
       <main ref={main} id="main" tabIndex={-1} className={paneClassName} aria-labelledby={heading.id}>

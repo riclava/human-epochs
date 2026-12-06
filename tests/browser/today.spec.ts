@@ -25,7 +25,7 @@ test('有目标时登录后先看到今天，从目标开始的新对话归入�
   await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
   await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
 
-  await page.goto('/#/goals')
+  await page.goto('/#/library/goals')
   await page.getByLabel('想学会什么').fill('看懂天气图')
   await page.getByRole('button', { name: '添加目标' }).click()
   await expect(page.getByText('还没有对话归入这个目标。')).toBeVisible()

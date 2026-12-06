@@ -82,7 +82,7 @@ test('分享来的网页带入新对话，附加原文时也能读取网页，�
     await expect(dialog).toBeHidden()
     await expect(page.getByText('已选材料：notes（127.0.0.1）')).toBeVisible()
 
-    await page.goto('/#/materials')
+    await page.goto('/#/library/materials')
     const items = page.locator('.material-items li')
     await expect(items).toHaveCount(2)
     await expect(items.filter({ hasText: '离心机使用规程' })).toContainText('读取自 127.0.0.1')

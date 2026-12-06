@@ -5,6 +5,7 @@ import { shareHashFromSearch } from './routes'
 import './design-tokens.css'
 import './styles.css'
 import './settings.css'
+import './library.css'
 
 // Content shared from another app arrives in the query string; it is moved into the hash before anything renders.
 const shared = shareHashFromSearch(window.location.search)
