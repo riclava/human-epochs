@@ -121,16 +121,16 @@ export function createConversationService(
   // A deleted conversation has no snapshot.
   async function readSnapshot(userId: string, conversationId: string): Promise<ConversationSnapshot | null> {
     if (await isDeletedConversation(pool, userId, conversationId)) return null;
-    const [{ turns, title, goalId, reviewInvitation, personal, proposalOutcomes }, { onlineModelAvailable }] = await Promise.all([inTransaction(pool, async db => {
+    const [{ turns, heading, reviewInvitation, personal, proposalOutcomes }, { onlineModelAvailable }] = await Promise.all([inTransaction(pool, async db => {
       await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
       const turns = await readTurns(db, userId, conversationId);
-      const { title, goalId } = await readConversationHeading(db, userId, conversationId);
+      const heading = await readConversationHeading(db, userId, conversationId);
       const reviewInvitation = await readDueReviewInvitation(db, userId, now());
       const personal = await readPersonalMemories(db, userId);
-      return { turns, title, goalId, reviewInvitation, personal, proposalOutcomes: await readProposalOutcomes(db, userId, turns) };
+      return { turns, heading, reviewInvitation, personal, proposalOutcomes: await readProposalOutcomes(db, userId, turns) };
     }), settings.view()]);
     const starter = !turns.length && onlineModelAvailable ? publishedDiscussions[0] : undefined;
-    return { conversationId, title, goalId, turns, ...personal, proposalOutcomes, mode: onlineModelAvailable ? "model" : "guided", ...(reviewInvitation ? { reviewInvitation } : {}),
+    return { conversationId, ...heading, turns, ...personal, proposalOutcomes, mode: onlineModelAvailable ? "model" : "guided", ...(reviewInvitation ? { reviewInvitation } : {}),
       ...(starter ? { starter: { discussionVersion: starter.discussionVersion, title: starter.title, question: starter.question } } : {}) };
   }
 

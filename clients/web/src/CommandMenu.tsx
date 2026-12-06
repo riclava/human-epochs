@@ -67,11 +67,13 @@ export function CommandMenu({ open, onClose, conversations, goals, commands, onN
 
   const words = query.trim()
   const goalTitles = new Map(goals?.map(goal => [goal.id, goal.title]))
-  const found = words ? conversations.filter(item => matchesQuery(words, item.title, item.goalId && goalTitles.get(item.goalId))) : conversations
+  // Archived conversations are left out of the recent ones but can still be found by their title.
+  const found = words ? conversations.filter(item => matchesQuery(words, item.title, item.goalId && goalTitles.get(item.goalId)))
+    : conversations.filter(item => !item.archived)
   // Conversations are listed like the other results, as links with their goal and how recently they were used.
   const conversationEntries: Command[] = found.slice(0, words ? matchLimit : recentCount).map(item => ({
     id: item.conversationId, label: item.title, icon: icons.conversation, href: conversationHref(item.conversationId),
-    detail: [item.goalId && goalTitles.get(item.goalId), formatRecency(item.updatedAt, now)].filter(Boolean).join(' · '),
+    detail: [item.archived && '已归档', item.goalId && goalTitles.get(item.goalId), formatRecency(item.updatedAt, now)].filter(Boolean).join(' · '),
   }))
   const commandEntries = commands.filter(command => words ? matchesQuery(words, command.label, command.keywords) : command.suggested)
   const groups: { label: string; entries: Command[] }[] = words

@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from "pg";
-import { conversationCommandSchema, conversationTitle, conversationTitleLimit, type ConversationList } from "../../contracts/conversation.js";
+import {
+  conversationCommandSchema, conversationTitle, conversationTitleLimit, type ConversationCommand, type ConversationList, type ConversationListItem,
+} from "../../contracts/conversation.js";
 import type { ObjectDefinition } from "../definition.js";
 
 export async function isDeletedConversation(db: Pool | PoolClient, userId: string, conversationId: string) {
@@ -7,32 +9,44 @@ export async function isDeletedConversation(db: Pool | PoolClient, userId: strin
   return rowCount === 1;
 }
 
-// Creates the conversation on its first turn and marks it as recently used on every later turn.
-// The title and goal come from the first turn only; the goal must be the user's own. A deleted conversation is never
-// recreated.
+// Creates the conversation on its first turn and marks it as recently used on every later turn. Writing in an archived
+// conversation brings it back. The title and goal come from the first turn only; the goal must be the user's own.
+// A deleted conversation is never recreated.
 export async function touchConversation(db: PoolClient, userId: string, conversationId: string, firstText: string, goalId?: string) {
   if (await isDeletedConversation(db, userId, conversationId)) return false;
   await db.query(`
     INSERT INTO conversations (user_id, id, title, goal_id)
     VALUES ($1, $2, $3, (SELECT id FROM learning_goals WHERE user_id = $1 AND id = $4))
-    ON CONFLICT (user_id, id) DO UPDATE SET updated_at = clock_timestamp()
+    ON CONFLICT (user_id, id) DO UPDATE SET updated_at = clock_timestamp(), archived_at = NULL
   `, [userId, conversationId, conversationTitle(firstText) || "新对话", goalId ?? null]);
   return true;
 }
 
+// Whether a conversation, as `c`, has a turn published after the user last read it, or a reply being written now.
+const unread = `EXISTS (SELECT 1 FROM conversation_turns t WHERE t.user_id = c.user_id AND t.conversation_id = c.id
+  AND t.published_at > coalesce(c.read_at, '-infinity'))`;
+const replying = `EXISTS (SELECT 1 FROM conversation_turns t WHERE t.user_id = c.user_id AND t.conversation_id = c.id
+  AND t.status = 'pending' AND t.lease_until > clock_timestamp())`;
+
 export async function readConversationHeading(db: Pool | PoolClient, userId: string, conversationId: string) {
-  const { rows: [conversation] } = await db.query<{ title: string; goalId: string | null }>(
-    'SELECT title, goal_id AS "goalId" FROM conversations WHERE user_id = $1 AND id = $2', [userId, conversationId],
+  const { rows: [conversation] } = await db.query<{ title: string; goalId: string | null; unread: boolean }>(
+    `SELECT title, goal_id AS "goalId", ${unread} AS unread FROM conversations c WHERE user_id = $1 AND id = $2`, [userId, conversationId],
   );
-  return { title: conversation?.title ?? null, goalId: conversation?.goalId ?? null };
+  return { title: conversation?.title ?? null, goalId: conversation?.goalId ?? null, unread: conversation?.unread ?? false };
 }
 
+const listLimit = 200;
+
+// The most recently used first. Pinned conversations are read first, so a long history cannot push them past the limit.
 export async function listConversations(db: Pool | PoolClient, userId: string): Promise<ConversationList> {
-  const { rows } = await db.query<{ conversationId: string; title: string; updatedAt: Date; goalId: string | null }>(`
-    SELECT id AS "conversationId", title, updated_at AS "updatedAt", goal_id AS "goalId" FROM conversations
-    WHERE user_id = $1 ORDER BY updated_at DESC, id LIMIT 200
+  const { rows } = await db.query<Omit<ConversationListItem, "updatedAt"> & { updatedAt: Date }>(`
+    SELECT c.id AS "conversationId", c.title, c.updated_at AS "updatedAt", c.goal_id AS "goalId",
+      c.pinned_at IS NOT NULL AS pinned, c.archived_at IS NOT NULL AS archived, ${unread} AS unread, ${replying} AS replying
+    FROM conversations c WHERE c.user_id = $1 ORDER BY c.pinned_at IS NULL, c.updated_at DESC, c.id LIMIT ${listLimit}
   `, [userId]);
-  return { conversations: rows.map(row => ({ ...row, updatedAt: row.updatedAt.toISOString() })) };
+  const conversations = rows.map(row => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
+  conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.conversationId.localeCompare(b.conversationId));
+  return { conversations };
 }
 
 // Replies that showed something now gone keep their place in the conversation but lose their content.
@@ -77,6 +91,59 @@ async function renameConversation(db: PoolClient, userId: string, conversationId
   return renamed.rowCount === 1;
 }
 
+// Pinning brings an archived conversation back, and archiving takes the pin away; pinning again keeps the first time.
+async function pinConversation(db: PoolClient, userId: string, conversationId: string, pinned: boolean) {
+  const updated = await db.query(`
+    UPDATE conversations SET pinned_at = CASE WHEN $3 THEN coalesce(pinned_at, clock_timestamp()) END,
+      archived_at = CASE WHEN $3 THEN NULL ELSE archived_at END
+    WHERE user_id = $1 AND id = $2
+  `, [userId, conversationId, pinned]);
+  return updated.rowCount === 1;
+}
+
+async function archiveConversation(db: PoolClient, userId: string, conversationId: string, archived: boolean) {
+  const updated = await db.query(`
+    UPDATE conversations SET archived_at = CASE WHEN $3 THEN coalesce(archived_at, clock_timestamp()) END,
+      pinned_at = CASE WHEN $3 THEN NULL ELSE pinned_at END
+    WHERE user_id = $1 AND id = $2
+  `, [userId, conversationId, archived]);
+  return updated.rowCount === 1;
+}
+
+// Moves the read mark up to the given turn of this conversation, or to its latest published turn. The mark never
+// moves back here, so a late command from a device that saw less cannot make a newer reply unread again.
+async function markRead(db: PoolClient, userId: string, conversationId: string, throughRequestId: string | null) {
+  const updated = await db.query(`
+    UPDATE conversations c SET read_at = greatest(c.read_at, (
+      SELECT max(t.published_at) FROM conversation_turns t
+      WHERE t.user_id = c.user_id AND t.conversation_id = c.id AND ($3::uuid IS NULL OR t.request_id = $3)
+    ))
+    WHERE c.user_id = $1 AND c.id = $2 AND ($3::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM conversation_turns t WHERE t.user_id = c.user_id AND t.conversation_id = c.id AND t.request_id = $3
+    ))
+  `, [userId, conversationId, throughRequestId]);
+  return updated.rowCount === 1;
+}
+
+// Marking as unread is the user's own choice, so it clears the mark entirely.
+async function markUnread(db: PoolClient, userId: string, conversationId: string) {
+  const updated = await db.query("UPDATE conversations SET read_at = NULL WHERE user_id = $1 AND id = $2", [userId, conversationId]);
+  return updated.rowCount === 1;
+}
+
+function applyCommand(db: PoolClient, userId: string, command: ConversationCommand) {
+  const { conversationId } = command;
+  switch (command.operation) {
+    case "rename": return renameConversation(db, userId, conversationId, command.title);
+    case "delete": return deleteConversation(db, userId, conversationId);
+    case "set_goal": return setConversationGoal(db, userId, conversationId, command.goalId);
+    case "pin": return pinConversation(db, userId, conversationId, command.pinned);
+    case "archive": return archiveConversation(db, userId, conversationId, command.archived);
+    case "mark_read": return markRead(db, userId, conversationId, command.throughRequestId ?? null);
+    case "mark_unread": return markUnread(db, userId, conversationId);
+  }
+}
+
 export const conversationObject: ObjectDefinition<"conversation", "missing"> = {
   type: "conversation",
   schema: conversationCommandSchema,
@@ -84,10 +151,6 @@ export const conversationObject: ObjectDefinition<"conversation", "missing"> = {
   refusals: { missing: [404, "找不到这个对话。请刷新对话列表。"] },
   read: (db, userId) => listConversations(db, userId),
   async execute(db, userId, command) {
-    const { conversationId } = command;
-    const done = command.operation === "delete" ? await deleteConversation(db, userId, conversationId)
-      : command.operation === "set_goal" ? await setConversationGoal(db, userId, conversationId, command.goalId)
-      : await renameConversation(db, userId, conversationId, command.title);
-    return done ? { objectId: conversationId, result: null } : "missing";
+    return await applyCommand(db, userId, command) ? { objectId: command.conversationId, result: null } : "missing";
   },
 };

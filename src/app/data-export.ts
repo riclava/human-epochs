@@ -13,8 +13,9 @@ type Turn = {
 };
 
 async function conversations(db: PoolClient, userId: string) {
-  const { rows: list } = await db.query<{ id: string; title: string; createdAt: Date; updatedAt: Date }>(`
-    SELECT id, title, created_at AS "createdAt", updated_at AS "updatedAt" FROM conversations WHERE user_id = $1 ORDER BY created_at, id
+  const { rows: list } = await db.query<{ id: string; title: string; createdAt: Date; updatedAt: Date; pinnedAt: Date | null; archivedAt: Date | null }>(`
+    SELECT id, title, created_at AS "createdAt", updated_at AS "updatedAt", pinned_at AS "pinnedAt", archived_at AS "archivedAt"
+    FROM conversations WHERE user_id = $1 ORDER BY created_at, id
   `, [userId]);
   const { rows: turns } = await db.query<Turn>(`
     SELECT conversation_id AS "conversationId", request_id AS "requestId", kind, status, message_text AS "messageText",

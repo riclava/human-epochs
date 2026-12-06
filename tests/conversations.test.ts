@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createApp } from '../src/app/create-app.js'
-import type { ConversationList, ConversationSnapshot } from '../src/contracts/conversation.js'
+import type { ConversationList, ConversationListItem, ConversationSnapshot } from '../src/contracts/conversation.js'
+import type { TodayView } from '../src/contracts/today.js'
 import type { ModelClient } from '../src/runtime/model.js'
 import { publishedDiscussions } from '../src/courses/catalog.js'
 import { createTestUser, removeTestUser } from './fixtures/activity.js'
@@ -203,4 +204,79 @@ test('a conversation can be renamed and deleted with replay-safe commands; confi
     [['我想先学会看星图。', null]], 'a memory saved from the conversation stays, without its source')
   assert.equal((await server.inject({ url: '/api/activities/' + activityId, headers: { cookie } })).statusCode, 200,
     'an activity started from the discussion stays')
+})
+
+test('the list marks unread replies and replies in progress; conversations can be read, pinned and archived', { timeout: 15_000 }, async t => {
+  const user = await createTestUser(pool)
+  t.after(() => removeTestUser(pool, user.id))
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  let started!: () => void
+  const holding = new Promise<void>(resolve => { started = resolve })
+  const server = createApp(pool, async ({ messages }) => {
+    if (JSON.stringify(messages).includes('慢一点')) { started(); await held }
+    return { kind: 'text', text: '好的。' }
+  })
+  t.after(() => { release(); return server.close() })
+  const cookie = await login(server, user.email)
+  const api = client(server, cookie)
+  const command = (payload: object) => server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie },
+    payload: { commandId: randomUUID(), ...payload } })
+  const flags = async (conversationId: string) => {
+    const item = (await api.list()).conversations.find(entry => entry.conversationId === conversationId)!
+    return (({ pinned, archived, unread, replying }: ConversationListItem) => ({ pinned, archived, unread, replying }))(item)
+  }
+
+  const stars = randomUUID()
+  const first = await turnOf(await api.send(stars, '我想学会看星图。'))
+  assert.deepEqual(await flags(stars), { pinned: false, archived: false, unread: true, replying: false }, 'a published reply starts unread')
+  assert.equal((await api.snapshot(stars)).unread, true)
+
+  // Reading up to a turn leaves a later reply unread, and the mark never moves back.
+  const second = await turnOf(await api.send(stars, '北斗七星在哪个方向？'))
+  assert.equal((await command({ operation: 'mark_read', conversationId: stars, throughRequestId: first.requestId })).statusCode, 200)
+  assert.equal((await flags(stars)).unread, true, 'the reply after the read turn is still unread')
+  await command({ operation: 'mark_read', conversationId: stars, throughRequestId: second.requestId })
+  assert.equal((await flags(stars)).unread, false)
+  await command({ operation: 'mark_read', conversationId: stars, throughRequestId: first.requestId })
+  assert.equal((await flags(stars)).unread, false, 'a late read of an older turn does not bring the newer reply back')
+  assert.equal((await api.snapshot(stars)).unread, false)
+  await command({ operation: 'mark_unread', conversationId: stars })
+  assert.equal((await flags(stars)).unread, true)
+  await command({ operation: 'mark_read', conversationId: stars })
+  assert.equal((await flags(stars)).unread, false, 'without a turn, everything published so far is read')
+  const elsewhere = await command({ operation: 'mark_read', conversationId: stars, throughRequestId: randomUUID() })
+  assert.equal(elsewhere.statusCode, 404, 'the turn must belong to this conversation')
+
+  // A reply being written shows in the list, and it is unread once published.
+  const slow = api.send(stars, '慢一点回答')
+  await holding
+  assert.deepEqual(await flags(stars), { pinned: false, archived: false, unread: false, replying: true })
+  release()
+  await turnOf(await slow)
+  assert.deepEqual(await flags(stars), { pinned: false, archived: false, unread: true, replying: false })
+
+  const python = randomUUID()
+  await turnOf(await api.send(python, '怎么用 Python 读取 CSV 文件？'))
+  const pinned = await command({ operation: 'pin', conversationId: stars, pinned: true })
+  assert.equal(pinned.statusCode, 200, pinned.payload)
+  assert.equal((await flags(stars)).pinned, true)
+  const archive = { operation: 'archive', commandId: randomUUID(), conversationId: stars, archived: true }
+  const archived = await command(archive)
+  assert.equal(archived.statusCode, 200, archived.payload)
+  assert.deepEqual(await flags(stars), { pinned: false, archived: true, unread: true, replying: false }, 'archiving takes the pin away')
+  assert.deepEqual((await command(archive)).json(), archived.json(), 'a replayed archive answers from its receipt')
+  const today = (await server.inject({ url: '/api/today', headers: { cookie } })).json<TodayView>()
+  assert.deepEqual(today.recentConversations.map(item => item.conversationId), [python], 'Today leaves archived conversations out')
+
+  await turnOf(await api.send(stars, '我又想起一个问题。'))
+  assert.equal((await flags(stars)).archived, false, 'writing in an archived conversation brings it back')
+  await command({ operation: 'archive', conversationId: python, archived: true })
+  await command({ operation: 'pin', conversationId: python, pinned: true })
+  assert.deepEqual(await flags(python), { pinned: true, archived: false, unread: true, replying: false }, 'pinning brings it back too')
+
+  const stranger = await login(server, 'bob@example.test')
+  const foreign = await server.inject({ method: 'POST', url: '/api/conversations/commands', headers: { cookie: stranger },
+    payload: { operation: 'pin', commandId: randomUUID(), conversationId: stars, pinned: true } })
+  assert.equal(foreign.statusCode, 404, 'another user cannot pin this conversation')
 })

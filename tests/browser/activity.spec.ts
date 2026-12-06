@@ -68,8 +68,8 @@ async function publishReply(pool: Pool, userId: string, messageText: string, rep
   const conversationId = randomUUID()
   await pool.query(`INSERT INTO conversations (user_id, id, title) VALUES ($1, $2, $3)`, [userId, conversationId, messageText])
   await pool.query(`
-    INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, reply_blocks, status)
-    VALUES ($1, $2, $3, $4, $5, 'complete')
+    INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, reply_blocks, status, published_at)
+    VALUES ($1, $2, $3, $4, $5, 'complete', clock_timestamp())
   `, [userId, conversationId, randomUUID(), messageText, JSON.stringify(replyBlocks)])
   return conversationId
 }
@@ -937,8 +937,8 @@ test('学习记录列出复习结果和下次时间，可以停止一个主题�
   await user.pool.query(`INSERT INTO review_attempts (user_id, request_id, review_invitation_id, outcome, note, answered_at)
     VALUES ($1, $2, $2, 'partial', '说出了要停下，但没提到完全停止。', '2026-12-02T08:00:00Z')`, [user.id, origin.request_id])
   const next = randomUUID()
-  await user.pool.query(`INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, reply_blocks, status)
-    VALUES ($1, $2, $3, '答案', $4, 'complete')`, [user.id, conversationId, next, JSON.stringify([{ id: randomUUID(), kind: 'text', text: '好的。' }])])
+  await user.pool.query(`INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, reply_blocks, status, published_at)
+    VALUES ($1, $2, $3, '答案', $4, 'complete', clock_timestamp())`, [user.id, conversationId, next, JSON.stringify([{ id: randomUUID(), kind: 'text', text: '好的。' }])])
   await user.pool.query(`INSERT INTO review_invitations (user_id, id, origin_request_id, due_at, proposal)
     VALUES ($1, $2, $3, '2099-01-05T08:00:00Z', $4)`, [user.id, next, origin.request_id, JSON.stringify(proposal)])
 

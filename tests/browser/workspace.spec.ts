@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import type { ConversationSnapshot } from '../../src/contracts/conversation'
 import { createPool } from '../../src/storage/database'
@@ -164,4 +165,90 @@ test('回复下方的复制按钮把回复文字放进剪贴板', async ({ page,
   await log(page).getByRole('button', { name: '复制回复' }).click()
   await expect(log(page).getByRole('status').filter({ hasText: '已复制' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text)
+})
+
+test('置顶的对话排在侧栏最上面，归档的离开侧栏，写一条消息或在资料库取消归档就回来', async ({ page, user }) => {
+  await signIn(page, user.email)
+  await say(page, '我想学会看星图。')
+  const stars = page.url()
+  await startConversation(page)
+  await say(page, 'Python 怎么读取 CSV？')
+
+  // Pinning moves the row into its own group, and focus follows it.
+  await list(page).getByRole('button', { name: '我想学会看星图。 的操作' }).click()
+  await list(page).getByRole('button', { name: '置顶', exact: true }).click()
+  await expect(list(page).getByRole('list', { name: '置顶' }).getByRole('link')).toHaveText(['我想学会看星图。'])
+  await expect(list(page).getByRole('list', { name: '其他对话' }).getByRole('link')).toHaveText(['Python 怎么读取 CSV？'])
+  await expect(list(page).getByRole('button', { name: '我想学会看星图。 的操作' })).toBeFocused()
+
+  // Archiving from the header keeps the conversation open and takes it, pin and all, out of the sidebar.
+  await list(page).getByRole('link', { name: '我想学会看星图。' }).click()
+  await expect(page).toHaveURL(stars)
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: '这个对话的操作' }).click()
+  await main.getByRole('button', { name: '归档', exact: true }).click()
+  await expect(main.getByText('已归档', { exact: true })).toBeVisible()
+  await expect(list(page).getByRole('link', { name: '我想学会看星图。' })).toHaveCount(0)
+  await expect(list(page).getByRole('list', { name: '置顶' })).toHaveCount(0)
+  // The command menu leaves it out of the recent conversations but still finds it by its title.
+  await page.keyboard.press('ControlOrMeta+K')
+  await expect(menu(page).getByRole('link', { name: /^我想学会看星图。/u })).toHaveCount(0)
+  await menuField(page).fill('星图')
+  await expect(menu(page).getByRole('link', { name: /^我想学会看星图。/u })).toContainText('已归档')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+
+  // Writing in it brings it back.
+  await say(page, '北斗七星在哪个方向？')
+  await expect(list(page).getByRole('link', { name: '我想学会看星图。' })).toBeVisible()
+  await expect(main.getByText('已归档', { exact: true })).toHaveCount(0)
+
+  // Archived from the sidebar, it waits in the library and comes back from there.
+  await list(page).getByRole('button', { name: '我想学会看星图。 的操作' }).click()
+  await list(page).getByRole('button', { name: '归档', exact: true }).click()
+  await expect(list(page).getByRole('heading', { name: '最近的对话' })).toBeFocused()
+  await expect(list(page).getByRole('link', { name: '我想学会看星图。' })).toHaveCount(0)
+  await page.goto('/#/library/conversations')
+  const row = main.getByRole('listitem').filter({ hasText: '我想学会看星图。' })
+  await expect(row).toContainText('已归档')
+  await row.getByRole('button', { name: '我想学会看星图。 的操作' }).click()
+  await row.getByRole('button', { name: '取消归档' }).click()
+  await expect(row).not.toContainText('已归档')
+  await expect(list(page).getByRole('link', { name: '我想学会看星图。' })).toBeVisible()
+})
+
+test('侧栏标出正在回复和有新回复的对话，打开后标为已读，也可以再标为未读', async ({ page, user }) => {
+  await signIn(page, user.email)
+  await say(page, '我想学会看星图。')
+  // Another device left a question in another conversation, and its reply is still being written.
+  const conversationId = randomUUID()
+  const requestId = randomUUID()
+  await user.pool.query(`INSERT INTO conversations (user_id, id, title) VALUES ($1, $2, '冷锋过境会怎样？')`, [user.id, conversationId])
+  await user.pool.query(`INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, status, lease_until)
+    VALUES ($1, $2, $3, '冷锋过境会怎样？', 'pending', clock_timestamp() + interval '1 minute')`, [user.id, conversationId, requestId])
+  await page.reload()
+  const cold = list(page).getByRole('listitem').filter({ hasText: '冷锋过境会怎样？' })
+  const stars = list(page).getByRole('listitem').filter({ hasText: '我想学会看星图。' })
+  await expect(cold).toContainText('正在回复')
+
+  // Once the reply is published the list follows by itself, and the reply counts as new.
+  await user.pool.query(`UPDATE conversation_turns SET status = 'complete', lease_until = NULL, published_at = clock_timestamp(), reply_blocks = $3
+    WHERE user_id = $1 AND request_id = $2`, [user.id, requestId, JSON.stringify([{ id: randomUUID(), kind: 'text', text: '气温会下降。' }])])
+  await expect(cold).toContainText('有新回复')
+  await expect(cold).not.toContainText('正在回复')
+  // The reply the user watched arrive here was read as it appeared.
+  await expect(stars).not.toContainText('有新回复')
+
+  await cold.getByRole('link').click()
+  await expect(log(page)).toContainText('气温会下降。')
+  await expect(cold).not.toContainText('有新回复')
+  await page.reload()
+  await expect(log(page)).toContainText('气温会下降。')
+  await expect(cold).toContainText(/\d|刚刚/u)
+  await expect(cold).not.toContainText('有新回复')
+
+  await list(page).getByRole('button', { name: '冷锋过境会怎样？ 的操作' }).click()
+  await list(page).getByRole('button', { name: '标为未读' }).click()
+  await expect(cold).toContainText('有新回复')
+  await expect(page.getByRole('status').filter({ hasText: '已标为未读。' })).toBeAttached()
 })

@@ -109,6 +109,17 @@ export function formatRecency(iso: string, now: number) {
   return new Date(time).getFullYear() === new Date(now).getFullYear() ? thisYear.format(time) : otherYear.format(time)
 }
 
+// Whether the page is on screen; a page in a background tab or a locked phone is not.
+export function usePageVisible() {
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible')
+  useEffect(() => {
+    const onChange = () => setVisible(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
+  }, [])
+  return visible
+}
+
 // The current time, renewed every minute so relative times such as "刚刚" do not go stale on an open page.
 export function useNow() {
   const [now, setNow] = useState(Date.now)

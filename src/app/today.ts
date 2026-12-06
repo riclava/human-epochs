@@ -76,7 +76,7 @@ export function readToday(pool: Pool, userId: string, now: Date): Promise<TodayV
         latestResult: goal.activity.latestResult, conversationId: goal.activity.conversations[0]?.id ?? null,
       })),
       pending,
-      recentConversations: (await listConversations(db, userId)).conversations.slice(0, 3),
+      recentConversations: (await listConversations(db, userId)).conversations.filter(item => !item.archived).slice(0, 3),
     };
   });
 }

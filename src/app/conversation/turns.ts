@@ -222,6 +222,7 @@ export function publishTurn(
     const published = await db.query<StoredUserTurn>(`
       UPDATE conversation_turns SET reply_blocks = $4, explanation_source = $5, lease_until = NULL,
         review_invitation_id = CASE WHEN $7 THEN NULL ELSE review_invitation_id END,
+        published_at = CASE WHEN $4::jsonb IS NOT NULL THEN clock_timestamp() END,
         status = CASE WHEN $4::jsonb IS NOT NULL THEN 'complete'
                       WHEN $6 THEN 'failed'
                       WHEN attempt < ${maxAttempts} THEN 'retryable' ELSE 'failed' END

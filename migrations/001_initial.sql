@@ -90,7 +90,14 @@ CREATE TABLE conversations (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- The learning goal this conversation belongs to. Reviews and discussions in it follow the same goal.
   goal_id uuid,
-  PRIMARY KEY (user_id, id)
+  -- A pinned conversation stays at the top of the sidebar. An archived one leaves the sidebar and Today until the
+  -- user writes in it again; it cannot be pinned at the same time.
+  pinned_at timestamptz,
+  archived_at timestamptz,
+  -- Turns published after this moment are unread. Null until the user has read anything here.
+  read_at timestamptz,
+  PRIMARY KEY (user_id, id),
+  CHECK (pinned_at IS NULL OR archived_at IS NULL)
 );
 
 CREATE INDEX conversations_by_recent ON conversations (user_id, updated_at DESC, id);
@@ -119,9 +126,12 @@ CREATE TABLE conversation_turns (
   explanation_source text CHECK (explanation_source IN ('model', 'course', 'excerpt')),
   review_invitation_id uuid,
   kind text NOT NULL DEFAULT 'user' CHECK (kind IN ('user', 'review_question')),
+  -- When the reply or review question appeared, which decides whether the conversation has something unread.
+  published_at timestamptz,
   UNIQUE (user_id, request_id),
   FOREIGN KEY (user_id, conversation_id) REFERENCES conversations(user_id, id) ON DELETE CASCADE,
   CHECK ((status = 'pending') = (lease_until IS NOT NULL)),
+  CHECK ((status = 'complete') = (published_at IS NOT NULL)),
   CHECK ((material_selection IS NULL) = (material_context IS NULL)),
   CHECK (
     (kind = 'user' AND message_text IS NOT NULL AND question_blocks IS NULL

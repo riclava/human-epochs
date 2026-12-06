@@ -1,6 +1,6 @@
 import { useHash } from './use-hash'
 import type { ComponentType, ReactNode } from 'react'
-import type { ConversationList } from '../../../src/contracts/conversation'
+import type { ConversationList, ConversationListItem } from '../../../src/contracts/conversation'
 import type { User } from '../../../src/contracts/session'
 import { AccountView } from './AccountView'
 import { ActivityPage } from './ActivityPage'
@@ -29,8 +29,8 @@ export interface WorkspacePageProps {
   onConversationsChanged: () => void
   // A command answered with the whole conversation list, which the sidebar shows at once.
   onConversationsReplaced: (list: ConversationList) => void
-  // The title from the conversation list, which updates first after a rename.
-  conversationTitle?: string
+  // The open conversation as the list shows it. Its title, pin and archive update here first after a command.
+  listing?: ConversationListItem
   // A conversation the user just started from the keyboard or with a mouse opens ready to type into.
   focusComposer?: boolean
 }

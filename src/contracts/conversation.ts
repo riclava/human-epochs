@@ -255,6 +255,14 @@ export interface ConversationListItem {
   updatedAt: string
   // The learning goal it belongs to.
   goalId: string | null
+  // Kept at the top of the sidebar.
+  pinned: boolean
+  // Out of the sidebar and Today until the user writes in it again. The library still lists it.
+  archived: boolean
+  // A reply or review question appeared after the user last read the conversation.
+  unread: boolean
+  // A reply is being written right now.
+  replying: boolean
 }
 
 export interface ConversationList {
@@ -276,6 +284,13 @@ export const conversationCommandSchema = z.discriminatedUnion('operation', [
   z.strictObject({ operation: z.literal('delete'), ...conversationCommandFields }),
   // Puts the conversation under one of the user's learning goals, or under none.
   z.strictObject({ operation: z.literal('set_goal'), ...conversationCommandFields, goalId: requestId.nullable() }),
+  // Pinning brings an archived conversation back; archiving takes the pin away.
+  z.strictObject({ operation: z.literal('pin'), ...conversationCommandFields, pinned: z.boolean() }),
+  z.strictObject({ operation: z.literal('archive'), ...conversationCommandFields, archived: z.boolean() }),
+  // Reads the conversation up to the given turn, the latest one the user saw, so a reply that appears meanwhile stays
+  // unread. Without a turn, everything published so far is read.
+  z.strictObject({ operation: z.literal('mark_read'), ...conversationCommandFields, throughRequestId: requestId.optional() }),
+  z.strictObject({ operation: z.literal('mark_unread'), ...conversationCommandFields }),
 ])
 export type ConversationCommand = z.infer<typeof conversationCommandSchema>
 
@@ -285,6 +300,8 @@ export interface ConversationSnapshot extends PersonalMemorySnapshot {
   title: string | null
   // The learning goal the conversation belongs to.
   goalId: string | null
+  // Something here appeared after the user last read it, so the page that shows it marks it as read.
+  unread: boolean
   mode: ConversationMode
   turns: ConversationTurn[]
   reviewInvitation?: ReviewInvitation

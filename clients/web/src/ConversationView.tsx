@@ -12,6 +12,7 @@ import { MaterialStatus } from './MaterialComposer'
 import { ProposalsContext } from './ProposalCards'
 import { useConversationProposals } from './useConversationProposals'
 import { useTurnTarget } from './useTurnTarget'
+import { useReadMark } from './useReadMark'
 import { ConversationActions } from './ConversationActions'
 import { ConversationGoalPicker } from './ConversationGoalPicker'
 import { icons } from './icons'
@@ -68,10 +69,11 @@ function SendButton({ controls, onStop }: { controls: ReturnType<typeof useConve
   </button>
 }
 
-function ConversationPane({ userId, onUnauthorized, heading, conversationId, onConversationsChanged, onConversationsReplaced, conversationTitle,
+function ConversationPane({ userId, onUnauthorized, heading, conversationId, onConversationsChanged, onConversationsReplaced, listing,
   focusComposer }: WorkspacePageProps & { conversationId: string }) {
   const conversation = useConversationSession(userId, conversationId, onUnauthorized)
   const { snapshot, draft, latest, items, busy, canSend, activeId, controls, hasHistory, loadError, sendError, stopError } = conversation
+  useReadMark({ userId, conversationId, snapshot, onUnauthorized, onListChanged: onConversationsReplaced })
   // The sidebar shows titles and recency, which change when this conversation gains a turn.
   const turnCount = snapshot?.turns.length ?? 0
   const { proposals, learningGoals } = useConversationProposals({ userId, snapshot, turnCount, onUnauthorized, refresh: conversation.refresh })
@@ -152,7 +154,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
     </div></div>
   </>
 
-  const title = snapshot ? conversationTitle ?? snapshot.title ?? '新对话' : heading.text
+  const title = snapshot ? listing?.title ?? snapshot.title ?? '新对话' : heading.text
   // Saved memories and the suggestion setting sit above the conversation, or under the composer of an empty one.
   const conversationMemories = snapshot && <PersonalMemorySection {...memoryActions} memories={memoriesBySource.get(null) ?? []}
     suggestionsEnabled={snapshot.suggestionsEnabled} />
@@ -164,10 +166,12 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
       <header className="conversation-header">
         <div className="conversation-title">
           <h1 id={heading.id}>{title}</h1>
+          {listing?.archived && <span className="conversation-archived">已归档</span>}
           {snapshot?.title && <ConversationGoalPicker userId={userId} conversationId={snapshot.conversationId} goalId={snapshot.goalId}
             onUnauthorized={onUnauthorized} onChanged={() => { conversation.refresh(); onConversationsChanged(); void learningGoals.reload() }} />}
         </div>
         {snapshot?.title && <ConversationActions userId={userId} conversationId={snapshot.conversationId} title={title}
+          pinned={!!listing?.pinned} archived={!!listing?.archived}
           onUnauthorized={onUnauthorized} onListChanged={onConversationsReplaced} onRefresh={onConversationsChanged} />}
       </header>
       <div className={hasHistory ? 'conversation-body has-history' : 'conversation-body'}>

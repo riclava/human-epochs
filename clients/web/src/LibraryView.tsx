@@ -31,7 +31,7 @@ type Section = { label: string; description: string; render: (shared: Shared, li
 
 const sections: Record<LibrarySection, Section> = {
   conversations: {
-    label: '对话', description: '你和 Agent 的每一段对话。可以改名、归入学习目标或删除。',
+    label: '对话', description: '你和 Agent 的每一段对话，归档的也在这里。可以置顶、改名、归入学习目标、归档或删除。',
     render: (shared, library, replace) => <LibraryConversations {...shared} initial={library.conversation} goals={library.goal.goals}
       onChange={view => replace('conversation', view)} />,
   },

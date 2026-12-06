@@ -39,7 +39,7 @@ export function libraryItems(library: Library, query: string): LibraryItem[] {
   const items: LibraryItem[] = [
     ...library.conversation.conversations.map(item => ({
       section: 'conversations' as const, id: item.conversationId, title: item.title,
-      detail: joined(item.goalId && goalTitles.get(item.goalId), `最近使用 ${formatDay(item.updatedAt)}`),
+      detail: joined(item.archived && '已归档', item.goalId && goalTitles.get(item.goalId), `最近使用 ${formatDay(item.updatedAt)}`),
       href: conversationHref(item.conversationId), time: timeOf(item.updatedAt),
     })),
     ...library.material.materials.map(item => ({

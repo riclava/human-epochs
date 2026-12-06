@@ -68,7 +68,8 @@ export function LibraryConversations({ userId, onUnauthorized, initial, onChange
       return <li key={item.conversationId} className="object-row" data-conversation={item.conversationId}>
         <div className="object-main">
           <a className="object-title" href={conversationHref(item.conversationId)}>{item.title}</a>
-          <p className="object-detail">{[item.goalId && goalTitles.get(item.goalId), `最近使用 ${formatDay(item.updatedAt)}`].filter(Boolean).join(' · ')}</p>
+          <p className="object-detail">{[item.archived && '已归档', item.pinned && '已置顶', item.goalId && goalTitles.get(item.goalId),
+            `最近使用 ${formatDay(item.updatedAt)}`].filter(Boolean).join(' · ')}</p>
           {current && <form className="inline-form" onSubmit={event => void save(event, item)} aria-busy={busy}>
             {current === 'title' ? <>
               <label htmlFor={'rename-' + item.conversationId}>对话标题</label>
@@ -88,9 +89,18 @@ export function LibraryConversations({ userId, onUnauthorized, initial, onChange
         </div>
         {!current && <RowActions label={item.title + ' 的操作'}>{close => <>
           <a href={conversationHref(item.conversationId)} onClick={() => close(false)}>打开</a>
+          {!item.archived && <button type="button" onClick={() => {
+            close()
+            void run({ operation: 'pin', conversationId: item.conversationId, pinned: !item.pinned }, item.pinned ? '已取消置顶。' : '已置顶对话。')
+          }}>{item.pinned ? '取消置顶' : '置顶'}</button>}
           <button type="button" onClick={() => { close(false); setFailure(''); setEditing({ conversationId: item.conversationId, field: 'title' }) }}>重命名</button>
           {goals.length > 0 && <button type="button" onClick={() => { close(false); setFailure(''); setEditing({ conversationId: item.conversationId, field: 'goal' }) }}>
             归入学习目标</button>}
+          <button type="button" onClick={() => {
+            close()
+            void run({ operation: 'archive', conversationId: item.conversationId, archived: !item.archived },
+              item.archived ? `已取消归档「${item.title}」，它回到了侧栏。` : `已归档「${item.title}」。`)
+          }}>{item.archived ? '取消归档' : '归档'}</button>
           <button type="button" className="danger" onClick={() => { close(false); setFailure(''); setDeleting(item) }}>删除</button>
         </>}</RowActions>}
       </li>

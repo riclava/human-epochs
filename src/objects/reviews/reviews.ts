@@ -20,8 +20,8 @@ async function publishReviewQuestion(
   if (!await touchConversation(db, userId, conversationId, question)) return false;
   const questionBlocks = JSON.stringify([{ id: randomUUID(), kind: "text", text: question }]);
   const inserted = await db.query(`
-    INSERT INTO conversation_turns (user_id, conversation_id, request_id, question_blocks, status, review_invitation_id, kind)
-    VALUES ($1, $2, $3, $4, 'complete', $5, 'review_question') ON CONFLICT (user_id, request_id) DO NOTHING
+    INSERT INTO conversation_turns (user_id, conversation_id, request_id, question_blocks, status, review_invitation_id, kind, published_at)
+    VALUES ($1, $2, $3, $4, 'complete', $5, 'review_question', clock_timestamp()) ON CONFLICT (user_id, request_id) DO NOTHING
   `, [userId, conversationId, requestId, questionBlocks, reviewInvitationId]);
   if (inserted.rowCount !== 1) return false;
   await db.query(`

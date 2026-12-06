@@ -87,7 +87,8 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
       enteredWorkspace.current = true
       window.location.replace(target)
     }
-    const latest = () => open(conversationHref(conversations.items[0]?.conversationId ?? crypto.randomUUID()))
+    const recent = conversations.items.find(item => !item.archived)
+    const latest = () => open(conversationHref(recent?.conversationId ?? crypto.randomUUID()))
     if (enteredWorkspace.current) return latest()
     // Marked only once the answer arrives, so a cancelled check does not skip Today.
     const controller = new AbortController()
@@ -158,7 +159,7 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
         <View key={conversationId ?? href} heading={heading} userId={user.id} user={user} onUnauthorized={onUnauthorized}
           onAccountChanged={onAccountChanged} onAccountDeleted={onAccountDeleted}
           conversationId={conversationId} onConversationsChanged={conversations.refresh} onConversationsReplaced={conversations.replace}
-          conversationTitle={conversations.items.find(item => item.conversationId === conversationId)?.title}
+          listing={conversations.items.find(item => item.conversationId === conversationId)}
           focusComposer={!!conversationId && composerFocus.current === conversationId} />
       </main>
       <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} conversations={conversations.items} goals={goals.view?.goals ?? null}

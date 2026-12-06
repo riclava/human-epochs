@@ -270,15 +270,32 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
   display: none; flex-shrink: 0; min-width: 2rem; margin-inline-end: var(--space-2);
   color: var(--color-muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap;
 }
+/* In the time's place: a dot for a reply not read yet, a turning ring while a reply is written. Touch screens show
+   them next to "⋯". The ring stops when motion is reduced and still reads as a ring. */
+.conversation-state { display: flex; flex-shrink: 0; align-items: center; justify-content: flex-end; min-width: 2rem; margin-inline-end: var(--space-2); }
+.conversation-state::before { content: ""; display: block; flex-shrink: 0; border-radius: 50%; }
+.conversation-state.is-unread::before { width: .5rem; height: .5rem; background: var(--color-ink); }
+.conversation-state.is-replying::before {
+  width: .75rem; height: .75rem; border: 2px solid var(--color-border-strong); border-top-color: var(--color-ink);
+  animation: reply-spin .8s linear infinite;
+}
+@keyframes reply-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .conversation-state.is-replying::before { animation: none; }
+}
+@media (forced-colors: active) {
+  .conversation-state.is-unread::before { background: CanvasText; }
+  .conversation-state.is-replying::before { border-color: GrayText; border-top-color: CanvasText; }
+}
 .conversation-item .row-actions { z-index: 1; margin-inline-end: var(--space-1); }
-/* With a mouse, a row says how recently it was used, and "⋯" takes the time's place on hover or focus, like Codex.
-   Touch screens always show "⋯" instead. */
+/* With a mouse, a row says how recently it was used or what is happening in it, and "⋯" takes that place on hover or
+   focus, like Codex. Touch screens always show "⋯". */
 @media (hover: hover) and (pointer: fine) {
   .conversation-time { display: block; }
   .conversation-item .row-actions { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; }
   .conversation-item .row-actions-toggle { opacity: 0; }
-  .conversation-item:is(:hover, :focus-within, :has(> a[aria-current]), :has([aria-expanded="true"])) .row-actions-toggle { opacity: 1; }
-  .conversation-item:is(:hover, :focus-within, :has(> a[aria-current]), :has([aria-expanded="true"])) .conversation-time { visibility: hidden; }
+  .conversation-item:is(:hover, :focus-within, :has([aria-expanded="true"])) .row-actions-toggle { opacity: 1; }
+  .conversation-item:is(:hover, :focus-within, :has([aria-expanded="true"])) :is(.conversation-time, .conversation-state) { visibility: hidden; }
 }
 .conversation-rename button { min-height: 2rem; padding: var(--space-1) var(--space-3); font-size: var(--text-small); }
 .conversation-rename { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-1); padding: var(--space-1) 0; }
@@ -330,7 +347,12 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 }
 .conversation-title { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
 .conversation-header h1 { min-width: 0; font: 600 1rem/1.4 var(--font-display); }
-.conversation-actions { flex-shrink: 0; align-self: flex-start; margin-inline-end: calc(-1 * var(--space-2)); }
+.conversation-actions { display: flex; flex-shrink: 0; align-items: center; align-self: flex-start; gap: var(--space-2); margin-inline-end: calc(-1 * var(--space-2)); }
+.conversation-actions .form-error { margin: 0; font-size: var(--text-caption); }
+.conversation-archived {
+  padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-subtle);
+  color: var(--color-muted); font-size: var(--text-caption); line-height: 1.7; white-space: nowrap;
+}
 .rename-dialog label { display: block; margin: var(--space-4) 0 var(--space-2); font-size: var(--text-small); font-weight: 600; }
 .rename-dialog input { width: 100%; }
 .conversation-pane:focus-visible, .workspace-link:focus-visible { outline-offset: -3px; }
