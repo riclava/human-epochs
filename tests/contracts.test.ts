@@ -1,20 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activityCommandSchema } from '../src/contracts/activity.js'
 import { defaultAgentSettings, saveAgentSettingsRequestSchema } from '../src/contracts/agent-settings.js'
-import { conversationContentSchema, conversationContentText, sendConversationCommandSchema } from '../src/contracts/conversation.js'
+import { conversationContentSchema, conversationContentText, sendConversationCommandSchema, startPracticeSchema } from '../src/contracts/conversation.js'
 import { reviewCommandSchema } from '../src/contracts/learning.js'
 import { personalMemoryCommandSchema } from '../src/contracts/personal-memory.js'
 
 const id = '00000000-0000-4000-8000-000000000001'
 
-test('hint commands require a valid revision and operation ID, and reject forged identity', () => {
-  const command = { operation: 'request_hint', activityId: id, expectedRevision: 1, commandId: id }
-  assert.equal(activityCommandSchema.safeParse(command).success, true)
-  assert.equal(activityCommandSchema.safeParse({ operation: 'request_hint', activityId: id, revision: 1, commandId: id }).success, false)
-  assert.equal(activityCommandSchema.safeParse({ ...command, userId: id }).success, false)
-  assert.equal(activityCommandSchema.safeParse({ operation: 'request_hint', activityId: id, expectedRevision: 1 }).success, false)
-  assert.equal(activityCommandSchema.safeParse({ ...command, expectedRevision: 0 }).success, false)
+test('starting a practice and claiming a hint require stable command IDs', () => {
+  const practice = { originRequestId: id, commandId: id }
+  const hint = { operation: 'request_hint', reviewInvitationId: id, commandId: id }
+  assert.equal(startPracticeSchema.safeParse(practice).success, true)
+  assert.equal(startPracticeSchema.safeParse({ ...practice, userId: id }).success, false)
+  assert.equal(reviewCommandSchema.safeParse(hint).success, true)
+  assert.equal(reviewCommandSchema.safeParse({ ...hint, commandId: undefined }).success, false)
 })
 
 test('conversation, review, settings and memory commands reject obsolete field names', () => {

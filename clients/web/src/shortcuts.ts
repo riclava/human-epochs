@@ -29,8 +29,8 @@ export function ariaShortcut({ key, shift }: Shortcut) {
   return [apple ? 'Meta' : 'Control', shift && 'Shift', key.toUpperCase()].filter(Boolean).join('+')
 }
 
-// Runs the workspace shortcuts from anywhere on the page, the message field included. While another dialog is open
-// the page beneath it stays put; the command menu is the one dialog its own shortcut can close again.
+// Runs the workspace shortcuts from anywhere in the workspace, including the command menu and navigation drawer.
+// A dialog for a specific task keeps its context until that task is dismissed.
 export function useShortcuts(run: (name: ShortcutName) => void) {
   const latest = useRef(run)
   latest.current = run
@@ -38,7 +38,7 @@ export function useShortcuts(run: (name: ShortcutName) => void) {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
       const name = (Object.keys(shortcuts) as ShortcutName[]).find(candidate => matchesShortcut(event, shortcuts[candidate]))
-      if (!name || document.querySelector('dialog[open]:not(.command-menu)')) return
+      if (!name || document.querySelector('dialog[open]:not(.command-menu, .workspace-drawer)')) return
       event.preventDefault()
       latest.current(name)
     }

@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { Pool } from 'pg'
 import { agentSettingsViewSchema } from '../../src/contracts/agent-settings'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 import { testModelBaseUrl } from '../fixtures/conversation-stream'
 import { startWebPageSite, testWebPageOrigin } from '../fixtures/web-page'
 
@@ -60,7 +60,7 @@ test('分享来的网页带入新对话，附加原文时也能读取网页，�
     expect(new URL(page.url()).search).toBe('')
     await page.getByRole('button', { name: '读取网页，带入新对话' }).click()
     await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
-    await expect(page.getByText('已选材料：离心机使用规程（')).toBeVisible()
+    await expect(page.getByRole('button', { name: '移除材料 离心机使用规程' })).toBeVisible()
 
     await page.getByRole('textbox', { name: '对话消息' }).fill('什么时候可以开盖？')
     await page.getByRole('button', { name: '发送消息' }).click()
@@ -70,17 +70,25 @@ test('分享来的网页带入新对话，附加原文时也能读取网页，�
     await expect(log.getByRole('link', { name: '打开原网页（127.0.0.1）' })).toHaveAttribute('href', `${testWebPageOrigin}/rules`)
 
     // A page without an article explains why and suggests pasting; a readable one is attached right away.
-    await page.getByRole('button', { name: '附加原文' }).click()
-    const dialog = page.getByRole('dialog', { name: '附加原文' })
-    const address = dialog.getByRole('textbox', { name: '从网页读取' })
+    const draft = page.getByRole('textbox', { name: '对话消息' })
+    await draft.fill('再读一份笔记。')
+    await page.getByRole('button', { name: '添加材料' }).click()
+    await page.getByRole('button', { name: '添加网页' }).click()
+    const editor = page.getByRole('region', { name: '添加网页' })
+    const address = editor.getByRole('textbox', { name: '网页地址' })
+    await expect(address).toBeFocused()
+    await expect(draft).toBeInViewport()
     await address.fill(`${testWebPageOrigin}/sign-in`)
     await address.press('Enter')
-    await expect(dialog.getByRole('alert')).toContainText('没有在这个网页上找到正文')
-    await expect(dialog).toBeVisible()
+    await expect(editor.getByRole('alert')).toContainText('没有在这个网页上找到正文')
+    await expect(editor).toBeVisible()
+    await expect(address).toHaveValue(`${testWebPageOrigin}/sign-in`)
     await address.fill(`${testWebPageOrigin}/notes.txt`)
-    await dialog.getByRole('button', { name: '读取网页' }).click()
-    await expect(dialog).toBeHidden()
-    await expect(page.getByText('已选材料：notes（127.0.0.1）')).toBeVisible()
+    await editor.getByRole('button', { name: '读取并添加' }).click()
+    await expect(editor).toBeHidden()
+    await expect(draft).toBeFocused()
+    await expect(draft).toHaveValue('再读一份笔记。')
+    await expect(page.getByRole('button', { name: '移除材料 notes' })).toBeVisible()
 
     await page.goto('/#/library/materials')
     const items = page.locator('.material-items li')

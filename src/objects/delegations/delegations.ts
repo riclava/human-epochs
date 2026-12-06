@@ -10,7 +10,7 @@ import { readProposal } from "../proposals.js";
 import { moveReviewInvitation } from "../reviews/invitations.js";
 
 export type DelegationRefusal =
-  | "conflict" | "missing" | "limit" | "invalid_proposal" | "email_unavailable" | "below_used" | "revoked" | "changed" | "not_undoable";
+  | "conflict" | "missing" | "limit" | "invalid_proposal" | "below_used" | "revoked" | "changed";
 type GrantCommand = Extract<DelegationCommand, { operation: "grant" }>;
 
 const executionLimit = 50;
@@ -27,7 +27,7 @@ function stateOf(row: DelegationRow, now: Date): DelegationState {
 
 async function readDelegations(db: Pool | PoolClient, userId: string, now: Date): Promise<Delegation[]> {
   const { rows } = await db.query<DelegationRow>(`
-    SELECT d.id, d.revision, d.action, d.goal_id AS "goalId", g.title AS "goalTitle", d.memory_kinds AS "memoryKinds", d.email,
+    SELECT d.id, d.revision, d.action, d.goal_id AS "goalId", g.title AS "goalTitle", d.memory_kinds AS "memoryKinds",
       d.expires_at AS "expiresAt", d.max_uses AS "maxUses", d.uses, d.revoked_at AS "revokedAt",
       d.proposal_block_id AS "proposalBlockId", d.created_at AS "createdAt"
     FROM delegations d LEFT JOIN learning_goals g ON g.user_id = d.user_id AND g.id = d.goal_id
@@ -63,10 +63,10 @@ async function readExecutions(db: Pool | PoolClient, userId: string): Promise<De
   return rows.map(row => {
     const { detail } = row;
     const target = row.action === "goal_progress" ? row.goalTitle : row.action === "save_memory" ? row.memoryBody : row.reviewTopic;
-    const result = row.action === "goal_progress" ? detail.after! : row.action === "reschedule_review" ? detail.after! : null;
+    const result = row.action === "save_memory" ? null : detail.after!;
     const unchanged = row.action === "goal_progress" ? row.goalProgress === detail.after
       : row.action === "save_memory" ? row.memoryBody !== null
-      : row.action === "reschedule_review" ? !!row.reviewPending && row.reviewDueAt?.toISOString() === detail.after : false;
+      : !!row.reviewPending && row.reviewDueAt?.toISOString() === detail.after;
     return {
       action: row.action, operationId: row.operationId, delegationId: row.delegationId,
       executedAt: row.executedAt.toISOString(), undoneAt: row.undoneAt?.toISOString() ?? null,
@@ -84,29 +84,22 @@ async function proposalMatches(db: PoolClient, userId: string, command: GrantCom
   return !!block && block.action === grant.action && (!("goalId" in grant) || block.goalId === grant.goalId);
 }
 
-async function grant(db: PoolClient, userId: string, command: GrantCommand, now: Date, emailAvailable: boolean): Promise<DelegationRefusal | null> {
+async function grant(db: PoolClient, userId: string, command: GrantCommand, now: Date): Promise<DelegationRefusal | null> {
   const { grant } = command;
   const { rows: [counted] } = await db.query<{ active: number }>(`
     SELECT count(*)::int AS active FROM delegations WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2 AND uses < max_uses
   `, [userId, now]);
   if (counted!.active >= delegationLimits.active) return "limit";
   if (!await proposalMatches(db, userId, command)) return "invalid_proposal";
-  let email: string | null = null;
-  if (grant.action === "email_review_reminder") {
-    const { rows: [user] } = await db.query<{ email: string }>(
-      "SELECT email FROM users WHERE id = $1 AND email_verified_at IS NOT NULL", [userId]);
-    if (!user || !emailAvailable) return "email_unavailable";
-    email = user.email;
-  }
   if (grant.action === "goal_progress") {
     const { rowCount } = await db.query("SELECT 1 FROM learning_goals WHERE user_id = $1 AND id = $2", [userId, grant.goalId]);
     if (!rowCount) return "missing";
   }
   const inserted = await db.query(`
-    INSERT INTO delegations (user_id, id, action, goal_id, memory_kinds, email, expires_at, max_uses, proposal_request_id, proposal_block_id, created_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT DO NOTHING
+    INSERT INTO delegations (user_id, id, action, goal_id, memory_kinds, expires_at, max_uses, proposal_request_id, proposal_block_id, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING
   `, [userId, command.commandId, grant.action, "goalId" in grant ? grant.goalId : null,
-    "memoryKinds" in grant ? [...new Set(grant.memoryKinds)] : null, email, new Date(now.getTime() + grant.days * 86_400_000),
+    "memoryKinds" in grant ? [...new Set(grant.memoryKinds)] : null, new Date(now.getTime() + grant.days * 86_400_000),
     grant.maxUses, command.proposal?.requestId ?? null, command.proposal?.blockId ?? null, now]);
   return inserted.rowCount ? null : "conflict";
 }
@@ -143,10 +136,7 @@ async function undo(db: PoolClient, userId: string, command: Extract<DelegationC
   const { detail } = execution;
   const reversed = command.action === "goal_progress" ? await restoreGoalProgress(db, userId, detail.goalId!, detail.after!, detail.before!)
     : command.action === "save_memory" ? await forgetPersonalMemory(db, userId, detail.memoryId!)
-    : command.action === "reschedule_review"
-      ? !!await moveReviewInvitation(db, userId, detail.reviewInvitationId!, new Date(detail.before!), new Date(detail.after!))
-    : "not_undoable" as const;
-  if (reversed === "not_undoable") return reversed;
+    : !!await moveReviewInvitation(db, userId, detail.reviewInvitationId!, new Date(detail.before!), new Date(detail.after!));
   if (!reversed) return "changed";
   await db.query(`
     UPDATE delegation_executions SET undone_at = $4 WHERE user_id = $1 AND action = $2 AND operation_id = $3
@@ -154,11 +144,8 @@ async function undo(db: PoolClient, userId: string, command: Extract<DelegationC
   return null;
 }
 
-async function readDelegationView(db: Pool | PoolClient, userId: string, now: Date, emailAvailable: boolean): Promise<DelegationView> {
-  const { rows: [user] } = await db.query<{ email: string | null }>(
-    "SELECT CASE WHEN email_verified_at IS NOT NULL THEN email END AS email FROM users WHERE id = $1", [userId]);
-  return { delegations: await readDelegations(db, userId, now), executions: await readExecutions(db, userId),
-    emailAvailable, confirmedEmail: user?.email ?? null };
+async function readDelegationView(db: Pool | PoolClient, userId: string, now: Date): Promise<DelegationView> {
+  return { delegations: await readDelegations(db, userId, now), executions: await readExecutions(db, userId) };
 }
 
 function objectOf(command: DelegationCommand) {
@@ -178,16 +165,14 @@ export const delegationObject: ObjectDefinition<"delegation", DelegationRefusal>
     missing: [404, "找不到这项授权或它要处理的内容。请刷新后再试。"],
     limit: [409, `同时有效的代办授权最多 ${delegationLimits.active} 项。请先撤销不再需要的授权。`],
     invalid_proposal: [400, "找不到这条提议。请刷新对话后再试。"],
-    email_unavailable: [409, "邮件提醒需要先在「账号设置」里确认邮箱。"],
     below_used: [409, "次数不能少于已经用掉的次数。"],
     revoked: [409, "这项授权已撤销，不能再修改。需要时请重新授权。"],
     changed: [409, "这项内容之后又改过，不能撤销这次代办。"],
-    not_undoable: [409, "已经发出的邮件不能撤回。"],
   },
-  read: (db, userId, { now, emailAvailable }) => readDelegationView(db, userId, now(), emailAvailable),
-  async execute(db, userId, command, { now, emailAvailable }) {
+  read: (db, userId, { now }) => readDelegationView(db, userId, now()),
+  async execute(db, userId, command, { now }) {
     const at = now();
-    const refusal = command.operation === "grant" ? await grant(db, userId, command, at, emailAvailable)
+    const refusal = command.operation === "grant" ? await grant(db, userId, command, at)
       : command.operation === "undo" ? await undo(db, userId, command, at) : await change(db, userId, command, at);
     return refusal ?? { objectId: objectOf(command), result: null };
   },

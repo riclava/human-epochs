@@ -13,8 +13,8 @@ import { applyDelegatedProposals } from "../../objects/delegations/actions.js";
 import { enqueueExtraction } from "../../objects/memories/candidates.js";
 import { isDeletedConversation, touchConversation } from "../../objects/conversations/conversations.js";
 import { enqueueSummary } from "./summaries.js";
-import { discussionChain } from "./history.js";
 import { materialView, namedMaterial, resolveMaterialContext, type StoredMaterialContext } from "./materials.js";
+import { hasPracticeEvidence } from "./practice.js";
 
 const maxAttempts = 3;
 const columns = `request_id AS "requestId", message_text AS "messageText",
@@ -51,17 +51,9 @@ function publicTurn(row: StoredTurn, reviewAvailable = true): ConversationTurn {
     replyBlocks: !reviewAvailable && replyBlocks ? unavailableBlocks(replyBlocks) : replyBlocks,
     ...(materialContext ? { materialContext: materialView(materialContext) } : {}),
     ...(explanationSource ? { explanationSource } : {}),
+    ...(!row.reviewInvitationId && materialContext && replyBlocks && hasPracticeEvidence(replyBlocks, materialContext)
+      ? { canStartPractice: true } : {}),
   };
-}
-
-// Follow reply links so resuming an earlier question cannot import evidence or messages from a sibling discussion.
-export async function readDiscussion(db: Pool | PoolClient, userId: string, requestId: string): Promise<ConversationTurn[]> {
-  const turns = await db.query<StoredTurn>(`
-    ${discussionChain}
-    SELECT ${columns}
-    FROM chain ORDER BY position
-  `, [userId, requestId]);
-  return turns.rows.map(row => publicTurn(row));
 }
 
 export async function readTurns(db: PoolClient, userId: string, conversationId: string): Promise<ConversationTurn[]> {
@@ -69,12 +61,23 @@ export async function readTurns(db: PoolClient, userId: string, conversationId: 
     SELECT ${columns} FROM conversation_turns WHERE user_id = $1 AND conversation_id = $2 ORDER BY position
   `, [userId, conversationId]);
   const ids = [...new Set(result.rows.flatMap(row => row.reviewInvitationId ? [row.reviewInvitationId] : []))];
-  const available = new Set((await readReviewInvitations(db, userId, ids)).map(review => review.reviewInvitationId));
+  const reviewAnswers = result.rows.flatMap(row => row.kind === "user" && row.reviewInvitationId ? [row.requestId] : []);
+  const available = new Map((await readReviewInvitations(db, userId, [...ids, ...reviewAnswers]))
+    .map(review => [review.reviewInvitationId, review]));
   const used = await readMemoryUse(db, userId, result.rows.map(row => row.requestId));
   return result.rows.map(row => {
     const turn = publicTurn(row, !row.reviewInvitationId || available.has(row.reviewInvitationId));
+    const review = row.reviewInvitationId ? available.get(row.reviewInvitationId) : undefined;
+    if (turn.kind === "review_question") {
+      const hint = review?.proposal.hint;
+      if (hint && review.hintClaimed) return { ...turn, hint: { text: hint } };
+      return hint && result.rows.at(-1) === row ? { ...turn, hint: {} } : turn;
+    }
     const memoryIds = used.get(row.requestId);
-    return turn.kind === "user" && memoryIds ? { ...turn, memoryIds } : turn;
+    const followup = review?.manual ? available.get(row.requestId) : undefined;
+    return { ...turn, ...(memoryIds ? { memoryIds } : {}), ...(followup ? {
+      practiceFollowup: { reviewInvitationId: followup.reviewInvitationId, scheduled: followup.scheduled },
+    } : {}) };
   });
 }
 
@@ -244,9 +247,14 @@ export function publishTurn(
       const proposal = output?.review && output.reviewOutcome
         ? { ...output.review, afterDays: intervalForOutcome(output.review.afterDays, output.reviewOutcome.result) } : output?.review;
       if (proposal && discussion) {
-        await scheduleReviewInvitation(db, userId, requestId, review?.originRequestId ?? requestId, discussion, proposal, now);
+        await scheduleReviewInvitation(db, userId, requestId, review?.originRequestId ?? requestId, discussion, proposal, now, !review?.manual);
       }
-      return { turn: publicTurn(published.rows[0]), outcome: invalidMemory ? "memory_invalidated" : "written" } as const;
+      const turn = publicTurn(published.rows[0]);
+      if (turn.kind === "user" && review?.manual && proposal) {
+        const [followup] = await readReviewInvitations(db, userId, [requestId]);
+        if (followup) turn.practiceFollowup = { reviewInvitationId: followup.reviewInvitationId, scheduled: followup.scheduled };
+      }
+      return { turn, outcome: invalidMemory ? "memory_invalidated" : "written" } as const;
     }
 
     const turn = await currentTurn(db, userId, requestId);

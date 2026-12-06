@@ -19,6 +19,7 @@ export interface LearningTopic {
   goalId: string | null
   attempts: ReviewAttemptView[]
   nextReviewAt: string | null
+  nextReviewInvitationId: string | null
   stopped: boolean
 }
 
@@ -31,6 +32,9 @@ const id = z.uuid().toLowerCase()
 export const reviewCommandSchema = z.discriminatedUnion('operation', [
   // Publishes the due review's question in the conversation the user accepted it from.
   z.strictObject({ operation: z.literal('accept'), commandId: id, reviewInvitationId: id, conversationId: id }),
+  z.strictObject({ operation: z.literal('start_review'), commandId: id, reviewInvitationId: id, conversationId: id }),
+  z.strictObject({ operation: z.literal('request_hint'), commandId: id, reviewInvitationId: id }),
+  z.strictObject({ operation: z.literal('schedule_followup'), commandId: id, reviewInvitationId: id }),
   // Asks again in a day.
   z.strictObject({ operation: z.literal('later'), commandId: id, reviewInvitationId: id }),
   // Moves a waiting review, as an Agent proposal in the user's own reply suggested.

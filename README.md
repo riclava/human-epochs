@@ -29,7 +29,9 @@ npm run dev
 
 登录页提供注册入口，由 `.env` 中的 `REGISTRATION_ENABLED` 控制，设为 `false` 时只能使用已有账号。登录后点侧栏底部的名字，从账号菜单进入「账号设置」，可以改名字、改密码或删除账号。
 
-管理员可在 Web 的「模型连接」直接填写 OpenAI 兼容服务的 Base URL、API Key 和模型 ID。首次从 Web 保存 API Key 前，在服务端 `.env` 配置通过 `openssl rand -base64 32` 生成的 `MODEL_CREDENTIAL_ENCRYPTION_KEY` 并重启。该值用于加密已保存的 API Key，同一部署的服务实例共用。使用同一地址时可将 API Key 留空，更换地址时填写该地址的密钥。内网或本机模型可通过 `MODEL_ALLOWED_PRIVATE_BASE_URLS` 明确配置完整地址。AI 设置助手可以建议模型 ID 和运行参数，Base URL 与 API Key 由管理员手工填写。[配置示例](.env.example)
+管理员可在 Web 的「模型连接」直接填写 OpenAI 兼容服务的 Base URL、API Key 和模型 ID。首次从 Web 保存 API Key 前，在服务端 `.env` 配置通过 `openssl rand -base64 32` 生成的 `MODEL_CREDENTIAL_ENCRYPTION_KEY` 并重启。该值用于加密已保存的 API Key，同一部署的服务实例共用。使用同一地址时可将 API Key 留空，更换地址时填写该地址的密钥。内网或本机模型可通过 `MODEL_ALLOWED_PRIVATE_BASE_URLS` 明确配置完整地址。[配置示例](.env.example)
+
+界面布局、组件状态和窄屏验收见[界面设计规范](DESIGN.md)。
 
 ## 检查和构建
 
@@ -69,8 +71,8 @@ echo '<至少 10 位的密码>' | docker compose -f compose.production.yaml exec
 
 ## 当前交付
 
-Web 提供文字对话、跨端续读、消息重试和显式停止回复。对话、材料、记忆、学习目标、复习、代办授权和活动集中在「资料库」里查看和整理。服务进程将对话收件、模型耗时与用量、工具结果和发布状态记录到标准错误流。 [架构设计](docs/architecture.md#6-可观测性与验收)
+Web 提供文字对话、跨端续读、消息重试和显式停止回复。对话、材料、记忆、学习目标、复习和代办授权集中在「资料库」里查看和整理。服务进程将对话收件、模型耗时与用量、工具结果和发布状态记录到标准错误流。 [架构设计](docs/architecture.md#6-可观测性与验收)
 
-服务端提供材料讨论、活动接续、活动内问答和提示领取。活动内问答可跨端回看，活动详情返回已领提示。[技术选型](docs/technology-choices.md) · [架构设计](docs/architecture.md)
+带引文的回复可以发起原文练习。练习题、已领提示和反馈支持跨端接续。不同复习主题分别排程。[技术选型](docs/technology-choices.md) · [架构设计](docs/architecture.md)
 
 可以在已完成的对话消息下记住所说的内容，也能在原消息旁查看、纠正、撤回授权或忘记。启用在线模型后，普通对话可以读取用户已授权的记忆。长对话裁剪前文时，服务端按对话或材料讨论分支后台生成摘要。使用记忆的回复核验后发布。 [记忆系统设计](docs/memory-design.md)

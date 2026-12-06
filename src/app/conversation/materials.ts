@@ -50,13 +50,12 @@ export async function loadMaterialSources(db: Pool | PoolClient, userId: string,
     .filter(source => source.text);
 }
 
-// Without a conversation ID this reads any of the user's published discussions, as activity hand-off does.
-export async function readPublishedMaterialContext(db: PoolClient, userId: string, requestId: string, conversationId?: string) {
+async function readPublishedMaterialContext(db: PoolClient, userId: string, requestId: string, conversationId: string) {
   const result = await db.query<{ materialContext: StoredMaterialContext }>(`
     SELECT material_context AS "materialContext" FROM conversation_turns
     WHERE user_id = $1 AND request_id = $2 AND status = 'complete' AND material_context IS NOT NULL
-      AND ($3::uuid IS NULL OR conversation_id = $3)
-  `, [userId, requestId, conversationId ?? null]);
+      AND conversation_id = $3
+  `, [userId, requestId, conversationId]);
   return result.rows[0]?.materialContext;
 }
 

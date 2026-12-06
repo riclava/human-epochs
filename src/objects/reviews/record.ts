@@ -36,8 +36,12 @@ export async function readLearningRecord(db: Pool | PoolClient, userId: string):
       origin.conversation_id AS "conversationId", conversation.title AS "conversationTitle", conversation.goal_id AS "goalId"
     FROM review_invitations r
     JOIN conversation_turns origin ON origin.user_id = r.user_id AND origin.request_id = r.origin_request_id
+    JOIN conversation_turns evidence ON evidence.user_id = r.user_id AND evidence.request_id = r.id
     LEFT JOIN conversations conversation ON conversation.user_id = r.user_id AND conversation.id = origin.conversation_id
-    WHERE r.user_id = $1 ORDER BY r.due_at, r.id
+    WHERE r.user_id = $1 AND r.scheduled AND origin.status = 'complete' AND evidence.status = 'complete'
+      AND NOT origin.reply_blocks @> '[{"kind":"unavailable"}]'
+      AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)
+    ORDER BY evidence.position
   `, [userId]);
   const { rows: attempts } = await db.query<{ invitationId: string; result: ReviewResult; note: string; answeredAt: Date }>(`
     SELECT review_invitation_id AS "invitationId", outcome AS result, note, answered_at AS "answeredAt"
@@ -53,17 +57,20 @@ export async function readLearningRecord(db: Pool | PoolClient, userId: string):
   const topics = new Map<string, LearningTopic & { lastActivity: number }>();
   for (const invitation of invitations) {
     const latest = invitation.proposal;
+    if (!reviewSourceAvailable(invitation.discussionVersion, invitation.sources, latest.source)) continue;
     const topic = topics.get(invitation.originRequestId) ?? {
       originRequestId: invitation.originRequestId, topic: latest.topic, sourceLabel: latest.source.label,
       conversationId: invitation.conversationId, conversationTitle: invitation.conversationTitle, goalId: invitation.goalId,
-      attempts: [], nextReviewAt: null, stopped: stopped.has(invitation.originRequestId), lastActivity: 0,
+      attempts: [], nextReviewAt: null, nextReviewInvitationId: null,
+      stopped: stopped.has(invitation.originRequestId), lastActivity: 0,
     };
-    // Invitations come in due order, so the last one seen carries the current topic wording.
+    // Invitations come in publication order, so the last one seen carries the current topic wording.
     topic.topic = latest.topic;
     topic.sourceLabel = latest.source.label;
-    const pending = !invitation.questionRequestId && !invitation.cancelled
-      && reviewSourceAvailable(invitation.discussionVersion, invitation.sources, latest.source);
-    if (pending) topic.nextReviewAt = invitation.dueAt.toISOString();
+    if (!invitation.questionRequestId && !invitation.cancelled && !topic.stopped) {
+      topic.nextReviewAt = invitation.dueAt.toISOString();
+      topic.nextReviewInvitationId = invitation.id;
+    }
     for (const attempt of attempts.filter(item => item.invitationId === invitation.id)) {
       topic.attempts.push({ answeredAt: attempt.answeredAt.toISOString(), result: attempt.result, note: attempt.note });
       topic.lastActivity = Math.max(topic.lastActivity, attempt.answeredAt.getTime());
@@ -93,7 +100,7 @@ export async function stopReviewTopic(db: PoolClient, userId: string, originRequ
   return true;
 }
 
-// Turns invitations back on for every topic that is not stopped.
+// Shows reminders again. Each topic keeps its own schedule and stop state.
 export async function resumeReviewReminders(db: PoolClient, userId: string) {
   await db.query("UPDATE users SET review_reminders_enabled = true WHERE id = $1", [userId]);
 }

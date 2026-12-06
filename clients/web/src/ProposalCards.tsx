@@ -110,7 +110,6 @@ export function DelegationProposalCard({ block, requestId }: { block: Delegation
   const view = proposals?.delegations
   const taken = view?.delegations.find(item => item.proposalBlockId === block.id)
   const goal = block.goalId ? proposals?.goals?.find(item => item.id === block.goalId) : undefined
-  const needsEmail = block.action === 'email_review_reminder' && view && !(view.emailAvailable && view.confirmedEmail)
   const headingId = 'delegation-proposal-' + block.id
   const grant = grantOf(block)
   const accept = () => confirm(async () => proposals && grant
@@ -122,9 +121,8 @@ export function DelegationProposalCard({ block, requestId }: { block: Delegation
     {block.memoryKinds && <p>可以保存：{block.memoryKinds.map(kind => memoryKindLabels[kind]).join('、')}</p>}
     <p>{block.days} 天内最多 {block.maxUses} 次{block.reason ? ` · ${block.reason}` : ''}</p>
     {taken ? <p className="goal-proposal-state" role="status">已授权。<a href={libraryHref('delegations')}>查看代办授权</a></p>
-      : needsEmail ? <p className="goal-proposal-state">邮件提醒需要先确认邮箱。<a href="#/account">去账号设置</a></p>
       : <>
-        <p className="goal-proposal-state">授权后，Agent 会在期限和次数内直接去做，不再每次询问。做过的事都记在「代办授权」里，可以撤销。</p>
+        <p className="goal-proposal-state">授权后，Agent 会在期限和次数内直接处理。你可以在「代办授权」里查看和撤销。</p>
         <Actions headingId={headingId} label="授权" busyLabel="正在授权…" disabled={!view || !grant} busy={busy} failure={failure}
           onConfirm={() => void accept()} />
       </>}

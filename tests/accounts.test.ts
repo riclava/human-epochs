@@ -78,17 +78,13 @@ test('an account can be renamed, change its password, and be deleted with everyt
   assert.equal((await server.inject({ method: 'POST', url: '/api/login', payload: { email, password } })).statusCode, 401)
   assert.equal((await server.inject({ method: 'POST', url: '/api/login', payload: { email, password: 'another-password-1' } })).statusCode, 200)
 
-  // Leave something in every part of the account: a course discussion with an activity, an attached material with
-  // a review, and a memory.
+  // Create learning records from course material and an attachment, plus an explicitly saved memory.
   const userId = (await server.inject({ url: '/api/session', headers: { cookie: phone } })).json().user.id as string
   const [course] = (await server.inject({ url: '/api/conversation/materials', headers: { cookie: phone } })).json().materials as ConversationMaterialOption[]
   const send = (materialSelection: object) => server.inject({ method: 'POST', url: '/api/conversation', headers: { cookie: phone },
     payload: { conversationId: randomUUID(), requestId: randomUUID(), messageText: '讲讲原文', materialSelection } })
   const turnOf = async (response: Awaited<ReturnType<typeof send>>) => readConversationTurn(response.payload, String(response.headers['content-type']))
-  const discussed = await turnOf(await send({ discussionVersion: course!.discussionVersion }))
-  const activity = await server.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie: phone },
-    payload: { operation: 'start', commandId: randomUUID(), requestId: discussed.requestId } })
-  assert.equal(activity.statusCode, 200, activity.payload)
+  await turnOf(await send({ discussionVersion: course!.discussionVersion }))
   await turnOf(await send({ excerpt: { label: '笔记', text: '九点测得树荫下的气温为二十度，午后升到二十六度。' } }))
   const remembered = await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie: phone }, payload: {
     operation: 'remember', commandId: randomUUID(), kind: 'statement', body: '我在准备气象员考试。', topic: '', authorizedForTutoring: true, expiresAt: null,
@@ -107,7 +103,7 @@ test('an account can be renamed, change its password, and be deleted with everyt
     return counts
   }
   const before = await owned()
-  for (const table of ['activities', 'conversation_turns', 'discussion_activities', 'materials', 'personal_memories', 'review_invitations', 'sessions']) {
+  for (const table of ['conversation_turns', 'materials', 'personal_memories', 'review_invitations', 'sessions']) {
     assert.ok(before[table], `the account owns rows in ${table}`)
   }
 

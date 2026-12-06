@@ -6,18 +6,21 @@ import { ConfirmDialog, RowActions } from './ui'
 
 const missing = '这个对话已不存在。列表已更新。'
 
-// The "⋯" in the conversation header pins, renames, archives or deletes the open conversation, as its row in the
-// sidebar does. It is there too when the sidebar is folded into the rail, closed on a narrow screen, or when the
-// conversation is archived and has no row.
-export function ConversationActions({ userId, conversationId, title, pinned, archived, onUnauthorized, onListChanged, onRefresh }: {
+// A single header entry for managing this conversation and opening its related settings.
+export function ConversationActions({ userId, conversationId, title, saved, pinned, archived, onGoal, onMemory,
+  onUnauthorized, onListChanged, onRefresh, onCopyLink }: {
   userId: string
   conversationId: string
   title: string
+  saved: boolean
   pinned: boolean
   archived: boolean
+  onGoal?: () => void
+  onMemory: () => void
   onUnauthorized: () => void
   onListChanged: (list: ConversationList) => void
   onRefresh: () => void
+  onCopyLink?: () => void
 }) {
   const { send } = useObject('conversation', userId, onUnauthorized, { lazy: true, onChange: onListChanged })
   const [open, setOpen] = useState<'rename' | 'delete' | null>(null)
@@ -78,17 +81,20 @@ export function ConversationActions({ userId, conversationId, title, pinned, arc
     <p className="sr-only" role="status">{status}</p>
     {failure && !open && <p role="alert" className="form-error">{failure}</p>}
     <RowActions label="这个对话的操作">{close => <>
-      <button type="button" onClick={() => {
+      {saved && <><button type="button" onClick={() => {
         close()
         void change({ operation: 'pin', conversationId, pinned: !pinned }, pinned ? '已取消置顶。' : '已置顶对话。')
       }}>{pinned ? '取消置顶' : '置顶'}</button>
+      {onCopyLink && <button type="button" onClick={() => { close(); onCopyLink() }}>复制对话链接</button>}
       <button type="button" onClick={() => { close(false); setFailure(''); setOpen('rename') }}>重命名</button>
+      {onGoal && <button type="button" aria-haspopup="dialog" onClick={() => { close(); onGoal() }}>归入学习目标</button>}
       <button type="button" onClick={() => {
         close()
         void change({ operation: 'archive', conversationId, archived: !archived },
           archived ? '已取消归档，对话回到侧栏。' : '已归档对话，可以在资料库的「对话」里找到它。')
-      }}>{archived ? '取消归档' : '归档'}</button>
-      <button type="button" className="danger" onClick={() => { close(false); setFailure(''); setOpen('delete') }}>删除</button>
+      }}>{archived ? '取消归档' : '归档'}</button></>}
+      <button type="button" aria-haspopup="dialog" onClick={() => { close(); onMemory() }}>记忆设置</button>
+      {saved && <button type="button" className="danger" onClick={() => { close(false); setFailure(''); setOpen('delete') }}>删除</button>}
     </>}</RowActions>
     <dialog ref={renameDialog} className="memory-dialog rename-dialog" aria-labelledby={id + '-title'}
       onCancel={event => { if (busy) event.preventDefault() }} onClose={() => { setOpen(null); setFailure(''); focusActions() }}>

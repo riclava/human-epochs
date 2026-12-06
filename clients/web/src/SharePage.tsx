@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { materialTextLimit } from '../../../src/contracts/conversation'
 import { startConversationDraft } from './conversation-draft'
-import type { Attachment } from './material-draft'
-import { defaultLabel } from './MaterialComposer'
+import { attachmentLabel, type Attachment } from './material-draft'
 import { conversationHref, shareRoute } from './routes'
 import { useHash } from './use-hash'
 import { firstWebAddress, readWebPage, siteName, WebPageReadError } from './web-page-client'
@@ -33,7 +32,7 @@ export function SharePage({ userId, onUnauthorized, heading }: WorkspacePageProp
   function open(attachment: Attachment) {
     const conversationId = crypto.randomUUID()
     if (!startConversationDraft(userId, conversationId, { attachment })) {
-      setError('浏览器不允许保存草稿，无法带入。请在对话里用「附加原文」添加。')
+      setError('浏览器不允许保存草稿，无法带入。可以在对话里用「添加材料」添加。')
       return
     }
     window.location.replace(conversationHref(conversationId))
@@ -63,7 +62,7 @@ export function SharePage({ userId, onUnauthorized, heading }: WorkspacePageProp
       setError(`文字有 ${count(text.length)} 字，超过单份原文的上限 ${count(materialTextLimit)} 字。请只分享需要讨论的部分。`)
       return
     }
-    open({ label: title || defaultLabel(text), text })
+    open({ label: attachmentLabel(text, title), text })
   }
 
   return <div className="settings-content share-page">
@@ -76,7 +75,7 @@ export function SharePage({ userId, onUnauthorized, heading }: WorkspacePageProp
         {url && <><dt>网页</dt><dd>{title && <strong>{title}</strong>}<span>{siteName(url)}</span><small>{url}</small></dd></>}
         {text && <><dt>文字</dt><dd><p>{text.length > 280 ? text.slice(0, 280) + '…' : text}</p><small>{count(text.length)} 字</small></dd></>}
       </dl>}
-    <p className="material-count" role="status">{busy ? '正在读取网页，最多需要 15 秒…' : ''}</p>
+    <p className="share-status" role="status">{busy ? '正在读取网页，最多需要 15 秒…' : ''}</p>
     {error && <p ref={errorRef} tabIndex={-1} role="alert" className="form-error">{error}</p>}
     <div className="memory-actions">
       {url && <button type="button" className="primary" disabled={busy} onClick={() => void bringPage()}>

@@ -65,18 +65,3 @@ export const agentSettingsViewSchema = z.strictObject({
   onlineModelAvailable: z.boolean(),
 });
 export type AgentSettingsView = z.infer<typeof agentSettingsViewSchema>;
-
-export const settingsAssistantHistoryLimit = 11;
-const assistantMessage = z.discriminatedUnion("role", [
-  z.strictObject({ role: z.literal("user"), content: z.string().trim().min(1).max(2_000) }),
-  z.strictObject({ role: z.literal("assistant"), content: z.string().trim().min(1).max(4_000) }),
-]);
-export const settingsAdviceRequestSchema = z.strictObject({
-  history: z.array(assistantMessage).min(1).max(settingsAssistantHistoryLimit).refine(history => history.at(-1)?.role === "user"),
-  draft: agentSettingsSchema.optional(),
-});
-export type SettingsAdviceRequest = z.infer<typeof settingsAdviceRequestSchema>;
-export const settingsAdviceSchema = z.strictObject({
-  reply: z.string().trim().min(1).max(2_000), changes: agentSettingsSchema.partial().extend({ modelId: modelIdSchema.optional() }),
-});
-export type SettingsAdvice = z.infer<typeof settingsAdviceSchema>;

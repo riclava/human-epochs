@@ -13,11 +13,25 @@ export type UnsentMessage = Omit<SendConversationCommand, 'conversationId'>
 export function useConversationSession(userId: string, conversationId: string, onUnauthorized: () => void) {
   const [state, dispatch] = useReducer(reduceConversationSession, initialConversationSession)
   const [refreshCount, queueRefresh] = useState(0)
-  const { draft, currentDraft, saveDraft } = useConversationDraft(userId, conversationId)
+  const { draft: messageDraft, currentDraft: currentMessage, saveDraft: saveMessage } = useConversationDraft(userId, conversationId)
+  const { draft: answerDraft, currentDraft: currentAnswer, saveDraft: saveAnswer } = useConversationDraft(userId, conversationId, 'answer')
   const stream = useRef<Transfer | null>(null)
   const stopRequest = useRef<AbortController | null>(null)
   const snapshotRequest = useRef<AbortController | null>(null)
   const view = conversationSessionView(state)
+  const reviewId = view.latest?.kind === 'review_question' ? view.latest.reviewInvitationId : undefined
+  const draft = reviewId ? answerDraft.reviewInvitationId === reviewId ? answerDraft : { messageText: '' } : messageDraft
+
+  function saveDraft(next: Parameters<typeof saveMessage>[0]) {
+    if (!reviewId) return saveMessage(next)
+    saveAnswer(previous => ({ ...(typeof next === 'function'
+      ? next(previous.reviewInvitationId === reviewId ? previous : { messageText: '' }) : next), reviewInvitationId: reviewId }))
+  }
+
+  const clearDraft = useCallback((requestId: string) => {
+    if (currentMessage.current.requestId === requestId) saveMessage({ messageText: '' })
+    if (currentAnswer.current.requestId === requestId) saveAnswer({ messageText: '' })
+  }, [currentMessage, currentAnswer, saveMessage, saveAnswer])
 
   const refresh = useCallback(() => {
     snapshotRequest.current?.abort()
@@ -36,8 +50,11 @@ export function useConversationSession(userId: string, conversationId: string, o
         const response = await request('/conversations/' + conversationId, { headers: { 'X-User-Id': userId }, signal: controller.signal })
         const snapshot: ConversationSnapshot = await response.json()
         if (controller.signal.aborted) return
-        const adoptedDraft = snapshot.turns.some(turn => turn.requestId === currentDraft.current.requestId)
-        if (adoptedDraft) saveDraft({ messageText: '' })
+        const adoptedDraft = snapshot.turns.some(turn => {
+          if (turn.requestId !== currentMessage.current.requestId && turn.requestId !== currentAnswer.current.requestId) return false
+          clearDraft(turn.requestId)
+          return true
+        })
         dispatch({ type: 'snapshot', snapshot, adoptedDraft })
         if (snapshot.turns.some(turn => turn.status === 'pending')) poll = setTimeout(load, 1500)
         else if (snapshot.suggestionsPending && suggestionChecks++ < 10) poll = setTimeout(load, 3000)
@@ -50,7 +67,7 @@ export function useConversationSession(userId: string, conversationId: string, o
     }
     void load()
     return () => { controller.abort(); clearTimeout(poll) }
-  }, [refreshCount, currentDraft, userId, conversationId, onUnauthorized, saveDraft])
+  }, [refreshCount, currentMessage, currentAnswer, userId, conversationId, onUnauthorized, clearDraft])
 
   useEffect(() => {
     function onVisible() { if (document.visibilityState === 'visible') refresh() }
@@ -63,10 +80,6 @@ export function useConversationSession(userId: string, conversationId: string, o
       stopRequest.current = null
     }
   }, [refresh])
-
-  function clearDraft(requestId: string) {
-    if (currentDraft.current.requestId === requestId) saveDraft({ messageText: '' })
-  }
 
   async function send(unsent: UnsentMessage) {
     const message: SendConversationCommand = { ...unsent, conversationId }
@@ -111,7 +124,7 @@ export function useConversationSession(userId: string, conversationId: string, o
       if (error instanceof HttpError && error.status === 401) { onUnauthorized(); return }
       failure = await sendFailure(error, controller.signal)
       if (!controller.signal.aborted && error instanceof HttpError && error.status === 409 && message.reviewInvitationId &&
-        currentDraft.current.requestId === requestId) saveDraft({ messageText: message.messageText })
+        currentAnswer.current.requestId === requestId) saveAnswer({ messageText: message.messageText, reviewInvitationId: message.reviewInvitationId })
     } finally {
       if (frame !== undefined) cancelAnimationFrame(frame)
       if (stream.current?.controller === controller) {

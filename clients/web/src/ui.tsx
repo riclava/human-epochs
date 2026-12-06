@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
 // Closes an open popover on Escape, returning focus to its button, and on a press outside it. Escape is caught before
@@ -28,23 +28,22 @@ export const moreIcon = <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden
   <circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" />
 </svg>
 
-// A "⋯" button that shows the actions for one row. The actions are ordinary buttons and links that follow the button,
-// so Tab reaches them. Choosing one closes the list; actions that open a dialog or a form pass `false` so focus can
-// move there instead of back to the button.
+// A "⋯" button with a light-dismiss popover that stays above scrolling lists. Its buttons and links follow the
+// opener in the tab order. Actions moving to a dialog or form pass `false` and set focus there.
 export function RowActions({ label, children }: { label: string; children: (close: (restoreFocus?: boolean) => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const toggle = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const close = useCallback((restoreFocus: boolean) => {
-    setOpen(false)
+  function close(restoreFocus = true) {
+    panel.current?.hidePopover()
     if (restoreFocus) toggle.current?.focus()
-  }, [])
-  useDismiss(open, close, [toggle, panel])
+  }
   return <div className="row-actions">
     <button ref={toggle} type="button" className="row-actions-toggle quiet" aria-label={label} aria-expanded={open} aria-controls={id}
-      onClick={() => setOpen(value => !value)}>{moreIcon}</button>
-    <div ref={panel} id={id} className="row-actions-panel" hidden={!open}>{children((restoreFocus = true) => close(restoreFocus))}</div>
+      popoverTarget={id}>{moreIcon}</button>
+    <div ref={panel} id={id} className="row-actions-panel" popover="auto"
+      onToggle={event => setOpen(event.currentTarget.matches(':popover-open'))}>{children(close)}</div>
   </div>
 }
 

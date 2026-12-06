@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 // What the Agent may do for the user without asking each time. Each grant names one action, its object, a period and a
 // number of uses; every execution checks the grant again.
-export const delegationActions = ['goal_progress', 'save_memory', 'reschedule_review', 'email_review_reminder'] as const
+export const delegationActions = ['goal_progress', 'save_memory', 'reschedule_review'] as const
 export type DelegationAction = typeof delegationActions[number]
 // Inferences need the user's own confirmation, so only stated facts and wishes can be saved under a grant.
 export const delegableMemoryKinds = ['statement', 'wish'] as const
@@ -15,13 +15,11 @@ const period = {
   days: z.int().min(1).max(delegationLimits.days),
   maxUses: z.int().min(1).max(delegationLimits.uses),
 }
-// The object comes with the action: a goal for progress, memory kinds for saving; the others need none. The address
-// for mail is the account's confirmed address at the time of granting.
+// The grant names a goal for progress or memory kinds for saving. Rescheduling applies to the user's own reviews.
 export const delegationGrantSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('goal_progress'), goalId: id, ...period }),
   z.strictObject({ action: z.literal('save_memory'), memoryKinds: z.array(z.enum(delegableMemoryKinds)).min(1).max(2), ...period }),
   z.strictObject({ action: z.literal('reschedule_review'), ...period }),
-  z.strictObject({ action: z.literal('email_review_reminder'), ...period }),
 ])
 export type DelegationGrant = z.infer<typeof delegationGrantSchema>
 
@@ -47,7 +45,6 @@ export interface Delegation {
   // The object, with the goal's current title so a renamed goal reads right.
   goal: { id: string; title: string } | null
   memoryKinds: DelegableMemoryKind[] | null
-  email: string | null
   expiresAt: string
   maxUses: number
   uses: number
@@ -77,16 +74,12 @@ export interface DelegationExecution {
 export interface DelegationView {
   delegations: Delegation[]
   executions: DelegationExecution[]
-  // Mail reminders need a mail service and a confirmed address.
-  emailAvailable: boolean
-  confirmedEmail: string | null
 }
 
 export const delegationActionLabels: Record<DelegationAction, string> = {
   goal_progress: '更新目标进展',
   save_memory: '保存记忆提议',
   reschedule_review: '调整复习时间',
-  email_review_reminder: '复习到期时发邮件提醒',
 }
 export const memoryKindLabels: Record<DelegableMemoryKind, string> = { statement: '你说过的事实', wish: '你的愿望' }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { searchTerms, snippetOf } from '../src/app/conversation-search.js'
 import { createApp } from '../src/app/create-app.js'
 import type { SearchResponse } from '../src/contracts/search.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import type { ConversationSnapshot } from '../../src/contracts/conversation'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 
 const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
   user: async ({}, use) => {
@@ -38,11 +38,49 @@ async function say(page: Page, text: string) {
   await expect(send(page)).toBeEnabled()
 }
 
+async function expectComposerAtBottom(page: Page) {
+  const height = page.viewportSize()!.height
+  await expect.poll(async () => {
+    const input = await page.locator('.conversation-composer').boundingBox()
+    const bottomGap = input ? height - input.y - input.height : Infinity
+    return bottomGap >= 0 && bottomGap <= 16
+  }).toBe(true)
+}
+
+async function expectWelcomeCentered(page: Page) {
+  const reading = page.getByRole('region', { name: '对话内容' })
+  const welcome = reading.locator('.conversation-welcome')
+  await expect(welcome.getByRole('heading', { name: '你想弄懂什么？' })).toBeVisible()
+  await expect.poll(async () => {
+    const [area, content] = await Promise.all([reading.boundingBox(), welcome.boundingBox()])
+    if (!area || !content) return Infinity
+    return Math.abs((area.y + area.height / 2) - (content.y + content.height / 2))
+  }).toBeLessThanOrEqual(1)
+  await expectComposerAtBottom(page)
+}
+
+async function expectShortConversationLayout(page: Page) {
+  await expectComposerAtBottom(page)
+  await expect.poll(async () => {
+    const header = await page.locator('.conversation-header').boundingBox()
+    const firstTurn = await log(page).locator('.conversation-turn').first().boundingBox()
+    const reply = await log(page).locator('.agent-message').last().boundingBox()
+    const input = await page.locator('.conversation-composer').boundingBox()
+    if (!header || !firstTurn || !reply || !input) return null
+    const topGap = firstTurn.y - header.y - header.height
+    return {
+      startsBelowHeader: topGap >= 0 && topGap <= 32,
+      aligned: Math.abs(input.x - reply.x) <= 1,
+      compact: input.height <= 106,
+    }
+  }).toEqual({ startsBelowHeader: true, aligned: true, compact: true })
+}
+
 async function startConversation(page: Page) {
   const before = page.url()
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '新对话' }).click()
   await expect(page).not.toHaveURL(before)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('新对话')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('你想弄懂什么？')
 }
 
 test('命令菜单按标题打开对话，方向键在结果间移动，标题里没有的词交给对话内容搜索', async ({ page, user }) => {
@@ -94,13 +132,19 @@ test('快捷键新建对话，侧栏收成一列图标并在刷新后保持', as
   await page.getByRole('region', { name: '对话内容' }).focus()
   await page.keyboard.press('ControlOrMeta+Shift+O')
   await expect(page).not.toHaveURL(stars)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('新对话')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('你想弄懂什么？')
   await expect(composer(page)).toBeFocused()
 
-  await page.getByRole('button', { name: '收起侧栏' }).click()
+  const collapse = page.getByRole('button', { name: '收起侧栏' })
+  const position = (await collapse.boundingBox())!
+  const rail = (await page.locator('.workspace-rail').boundingBox())!
+  expect(position.x + position.width / 2).toBeCloseTo(rail.x + rail.width / 2)
+  expect(position.y + position.height).toBeLessThanOrEqual(rail.y)
+  await collapse.click()
   const expand = page.getByRole('button', { name: '展开侧栏' })
   await expect(expand).toBeFocused()
   await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  expect(await expand.boundingBox()).toEqual(position)
   await expect(list(page)).toBeHidden()
   // The rail keeps every destination, named for screen readers even though only icons show.
   const navigation = page.getByRole('navigation', { name: '主导航' })
@@ -113,8 +157,40 @@ test('快捷键新建对话，侧栏收成一列图标并在刷新后保持', as
   await expect(list(page)).toBeHidden()
   await page.keyboard.press('ControlOrMeta+B')
   await expect(list(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: '收起侧栏' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
+  expect(await collapse.boundingBox()).toEqual(position)
   await expect(list(page).getByRole('link', { name: '我想学会看星图。' })).toBeVisible()
+})
+
+test('手机对话用一条标题栏，抽屉关闭后回到导航按钮，可直接新建对话', async ({ browser, baseURL, user }) => {
+  const phone = await browser.newPage({ baseURL, viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true })
+  try {
+    await signIn(phone, user.email)
+    await say(phone, '如何用北斗七星找到北极星？')
+    const saved = phone.url()
+    const header = phone.getByRole('main').locator('header.conversation-header')
+    const drawer = phone.getByRole('dialog', { name: '工作区导航' })
+    const navigation = header.getByRole('button', { name: '展开导航' })
+    await expect(header.getByRole('heading', { name: '如何用北斗七星找到北极星？' })).toBeVisible()
+    await expect(phone.locator('.workspace-mobile-header')).toHaveCount(0)
+    await expectShortConversationLayout(phone)
+
+    await navigation.click()
+    await expect(drawer.getByRole('button', { name: '收起导航' })).toBeFocused()
+    await expect(drawer.getByRole('link', { name: 'Human Epochs 对话' })).toBeVisible()
+    await expect(drawer.getByRole('link', { name: '如何用北斗七星找到北极星？' })).toBeVisible()
+    await phone.keyboard.press('Escape')
+    await expect(navigation).toBeFocused()
+
+    await header.getByRole('button', { name: '新对话' }).click()
+    await expect(phone).not.toHaveURL(saved)
+    await expect(composer(phone)).toHaveValue('')
+    await expect(header.getByRole('button', { name: '展开导航' })).toBeVisible()
+    await expect(drawer).toBeHidden()
+    await expectWelcomeCentered(phone)
+  } finally {
+    await phone.close()
+  }
 })
 
 test('对话顶部的「⋯」可以重命名和删除这个对话', async ({ page, user }) => {
@@ -152,9 +228,14 @@ test('对话顶部的「⋯」可以重命名和删除这个对话', async ({ pa
   await expect(list(page).getByRole('link', { name: '星图入门' })).toHaveCount(0)
 })
 
-test('回复下方的复制按钮把回复文字放进剪贴板', async ({ page, context, user }) => {
+test('新对话的开场问题垂直居中，首轮消息从顶部开始，回复正文可以复制', async ({ page, context, user }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await signIn(page, user.email)
+  await expectWelcomeCentered(page)
+  await expect(page.getByRole('button', { name: /^聊聊《/u })).toHaveCount(0)
+  await composer(page).press('Enter')
+  await expect(composer(page)).toHaveAccessibleDescription('写下一条消息再发送。')
+  await expectComposerAtBottom(page)
   await say(page, '我想学会看星图。')
   const conversationId = /#\/c\/([0-9a-f-]{36})$/u.exec(page.url())![1]
   const snapshot: ConversationSnapshot = await (await page.request.get('/api/conversations/' + conversationId)).json()
@@ -162,9 +243,94 @@ test('回复下方的复制按钮把回复文字放进剪贴板', async ({ page,
   if (turn.kind !== 'user' || !turn.replyBlocks) throw new Error('Expected a published reply')
   const text = turn.replyBlocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n')
 
+  await expectShortConversationLayout(page)
   await log(page).getByRole('button', { name: '复制回复' }).click()
   await expect(log(page).getByRole('status').filter({ hasText: '已复制' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text)
+})
+
+test('长对话可以回看第一轮，输入框停靠并能跳到最新消息', async ({ page, user }) => {
+  const longConversation = randomUUID()
+  await user.pool.query('INSERT INTO conversations (user_id, id, title) VALUES ($1, $2, $3)',
+    [user.id, longConversation, '观测笔记'])
+  await user.pool.query(`
+    INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, reply_blocks, status, published_at)
+    SELECT $1, $2, gen_random_uuid(), format('观测笔记 %s 要记录什么？', number),
+      jsonb_build_array(jsonb_build_object('kind', 'text', 'id', gen_random_uuid(), 'text', '记下观测时间、地点和原始数据。')),
+      'complete', clock_timestamp() FROM generate_series(1, 12) AS number
+    ORDER BY number
+  `, [user.id, longConversation])
+  await signIn(page, user.email)
+  const reading = page.getByRole('region', { name: '对话内容' })
+  const input = page.locator('.conversation-composer')
+  const anchored = (await input.boundingBox())!
+  expect(anchored.y + anchored.height).toBeGreaterThan(page.viewportSize()!.height - 64)
+  await reading.evaluate(element => { element.scrollTop = 0 })
+  await expect(log(page).getByText('观测笔记 1 要记录什么？', { exact: true })).toBeInViewport()
+  expect((await input.boundingBox())!.y).toBeCloseTo(anchored.y)
+  await page.getByRole('button', { name: '跳到最新消息' }).click()
+  await expect(log(page).getByText('观测笔记 12 要记录什么？', { exact: true })).toBeInViewport()
+  await page.getByRole('navigation', { name: '跳转到对话轮次' }).getByRole('link', { name: /^第 1 轮 ·/u }).click()
+  await expect(log(page).locator('.conversation-turn[aria-current="location"]')).toContainText('观测笔记 1 要记录什么？')
+
+  await page.setViewportSize({ width: 568, height: 250 })
+  await expectComposerAtBottom(page)
+  await reading.evaluate(element => { element.scrollTop = 0 })
+  await expect(log(page).getByText('观测笔记 1 要记录什么？', { exact: true })).toBeInViewport()
+  await page.getByRole('button', { name: '跳到最新消息' }).press('Enter')
+  await expect(log(page).getByText('观测笔记 12 要记录什么？', { exact: true })).toBeInViewport()
+  await expectComposerAtBottom(page)
+
+  const attachment = page.getByRole('button', { name: '添加材料', exact: true })
+  await attachment.press('Enter')
+  await page.getByRole('button', { name: '粘贴原文' }).press('Enter')
+  const editor = page.getByRole('region', { name: '粘贴原文' })
+  const original = editor.getByRole('textbox', { name: '原文' })
+  await expect(original).toBeFocused()
+  await expect(original).toBeInViewport()
+  await original.fill('清晨六点，观察员记录了水位变化。')
+  const add = editor.getByRole('button', { name: '添加到对话' })
+  await add.focus()
+  await expect(add).toBeInViewport()
+  await add.press('Escape')
+  await expect(attachment).toBeFocused()
+  await expectComposerAtBottom(page)
+})
+
+test('工作区宽屏显示材料详情，窄屏从标题栏打开并支持键盘关闭', async ({ page, context, user }) => {
+  await page.setViewportSize({ width: 1780, height: 1030 })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await signIn(page, user.email)
+  await say(page, '我想学习如何阅读观测笔记。')
+  const toggle = page.getByRole('button', { name: '对话详情', exact: true })
+  const panel = page.getByRole('complementary', { name: '对话详情' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(panel).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' })).toBeVisible()
+  expect((await page.locator('.workspace-rail').boundingBox())!.width).toBe(52)
+  expect((await page.getByRole('complementary', { name: '工作区侧栏' }).boundingBox())!.width).toBe(340)
+
+  await page.getByRole('button', { name: '复制对话链接' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url())
+  await panel.getByRole('button', { name: '添加对话材料' }).click()
+  await page.getByRole('button', { name: '粘贴原文' }).click()
+  const editor = page.getByRole('region', { name: '粘贴原文' })
+  await editor.getByRole('textbox', { name: '原文' }).fill('清晨六点，观察员记录了水位变化。')
+  await editor.getByRole('button', { name: '添加到对话' }).click()
+  await say(page, '这份原文记录了什么？')
+  const source = panel.getByRole('link', { name: /清晨六点/u })
+  await source.click()
+  await expect(log(page).locator('.conversation-turn[aria-current="location"]')).toBeFocused()
+  await toggle.click()
+  await expect(panel).toBeHidden()
+
+  await page.setViewportSize({ width: 390, height: 740 })
+  await toggle.press('Enter')
+  const drawer = page.getByRole('dialog', { name: '对话详情' })
+  await expect(drawer.getByRole('link', { name: /清晨六点/u })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await expect(toggle).toBeFocused()
 })
 
 test('置顶的对话排在侧栏最上面，归档的离开侧栏，写一条消息或在资料库取消归档就回来', async ({ page, user }) => {

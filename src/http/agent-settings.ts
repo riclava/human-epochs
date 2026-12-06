@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { createAgentSettingsService } from "../app/agent-settings.js";
-import { saveAgentSettingsRequestSchema, settingsAdviceRequestSchema } from "../contracts/agent-settings.js";
+import { saveAgentSettingsRequestSchema } from "../contracts/agent-settings.js";
 
 export function registerAgentSettings(api: FastifyInstance, settings: ReturnType<typeof createAgentSettingsService>) {
   api.register(async admin => {
@@ -25,16 +25,6 @@ export function registerAgentSettings(api: FastifyInstance, settings: ReturnType
         case "invalid_endpoint": return reply.code(400).send({ field: "baseUrl", message: "请输入公网 HTTPS 地址，或使用部署允许的内部地址。" });
         case "key_required": return reply.code(400).send({ field: "apiKey", message: "首次配置或更换 Base URL 时需要填写该地址的 API Key。" });
         case "storage_unavailable": return reply.code(503).send({ field: "apiKey", message: "服务端尚未配置密钥加密。配置后再保存 API Key。" });
-      }
-    });
-
-    admin.post("/agent-settings/assistant", async (request, reply) => {
-      const parsed = settingsAdviceRequestSchema.safeParse(request.body);
-      if (!parsed.success) return reply.code(400).send({ message: "请输入一条 1 至 2,000 字的设置问题。" });
-      try {
-        return await settings.advise(parsed.data) ?? reply.code(503).send({ message: "配置在线模型后可使用设置助手。" });
-      } catch {
-        return reply.code(502).send({ message: "暂时无法生成有效的设置建议。请重试或直接编辑表单。" });
       }
     });
   });

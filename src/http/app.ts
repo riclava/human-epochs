@@ -18,7 +18,6 @@ import { registerPush } from "./push.js";
 import type { createPushReminders } from "../app/push-reminders.js";
 import { registerAccountRecovery, registerVerificationResend } from "./account-recovery.js";
 import type { createAccountRecovery } from "../app/account-recovery.js";
-import { registerActivities } from "./activities.js";
 import { registerAgentSettings } from "./agent-settings.js";
 import { registerConversation } from "./conversation.js";
 import { registerMemorySource } from "./personal-memories.js";
@@ -132,7 +131,6 @@ export function createHttpApp(
       authenticated.get("/session", async request => ({ user: request.user! }));
       registerObjects(authenticated, pool, objects);
       registerConversation(authenticated, conversation);
-      registerActivities(authenticated, pool);
       registerAgentSettings(authenticated, settings);
       registerMemorySource(authenticated, pool);
       registerWebPageImport(authenticated, importWebPage);

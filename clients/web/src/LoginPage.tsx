@@ -40,7 +40,6 @@ export function LoginPage({ onSuccess, notice }: { onSuccess: () => void; notice
   return (
     <main id="main" className="login-page">
       <title>{modeTitles[mode] + ' · Human Epochs'}</title>
-      <LoginCover />
       <section className="login-form-panel" aria-labelledby="login-title">
         {mode === 'sign-up' ? <SignUpForm onSuccess={onSuccess} onSignIn={backToSignIn} />
           : mode === 'forgot' ? <ForgotPasswordForm onSignIn={backToSignIn} />
@@ -60,20 +59,6 @@ export function LoginPage({ onSuccess, notice }: { onSuccess: () => void; notice
       </section>
     </main>
   )
-}
-
-function LoginCover() {
-  return <aside className="cover" aria-label="关于 Human Epochs">
-    <div className="cover-copy">
-      <p>通用学习 Agent</p>
-      <p className="cover-title">你想弄懂什么？</p>
-      <p className="cover-description">我们希望它能陪你探索不同领域，也能从你分享的经历中理解你的选择和理由，逐步成长为数字生命。</p>
-    </div>
-    <div className="cover-graph" aria-hidden="true">
-      <i className="rail rail-a" /><i className="rail rail-b" /><i className="rail rail-c" />
-      <i className="path path-a" /><i className="path path-b" /><i className="path path-c" />
-    </div>
-  </aside>
 }
 
 function SignInForm({ onSuccess, notice, switchTo }: { onSuccess: () => void; notice?: string; switchTo: ReactNode }) {
@@ -116,7 +101,7 @@ function SignInForm({ onSuccess, notice, switchTo }: { onSuccess: () => void; no
   return (
     <form onSubmit={submit} onChange={() => setError(null)} aria-busy={pending}>
       <h1 id="login-title" ref={title} tabIndex={-1} aria-describedby={notice ? 'login-intro' : undefined}>登录</h1>
-      <p className="form-intro" id="login-intro">{notice ?? '登录后，和 Agent 聊聊你想学什么。'}</p>
+      {notice && <p className="form-intro" id="login-intro">{notice}</p>}
       <label htmlFor="email">邮箱</label>
       <input ref={email} type="email" id="email" name="email" required autoComplete="username" maxLength={254}
         placeholder="name@example.com" readOnly={pending}

@@ -2,9 +2,10 @@ import { expect, test as base } from '@playwright/test'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 import { startPushService, testPushOrigin } from '../fixtures/push'
 import { agentSettingsViewSchema } from '../../src/contracts/agent-settings'
+import { publishedDiscussions } from '../../src/courses/catalog'
 import { testModelBaseUrl } from '../fixtures/conversation-stream'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
@@ -68,6 +69,7 @@ test('应用可以安装，开启复习提醒后到期的复习会推送到这�
     await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
     await page.getByRole('button', { name: '进入对话' }).click()
     await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
+    const conversation = page.url()
     await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active)).toBe(true)
 
     await page.goto('/#/account')
@@ -78,8 +80,10 @@ test('应用可以安装，开启复习提醒后到期的复习会推送到这�
     await expect.poll(async () => (await user.pool.query('SELECT 1 FROM push_subscriptions WHERE user_id = $1', [user.id])).rowCount).toBe(1)
 
     // Start a discussion so a review is scheduled, then make it due; the server's background job sends the reminder.
-    await page.getByRole('link', { name: 'Human Epochs 对话' }).click()
-    await page.getByRole('button', { name: /^聊聊《/u }).click()
+    await page.goto(conversation)
+    const discussion = publishedDiscussions[0]!
+    await page.getByRole('textbox', { name: '对话消息' }).fill(`《${discussion.title}》里哪一句是转述？`)
+    await page.getByRole('button', { name: '发送消息' }).click()
     await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
     await expect(page.getByRole('log', { name: '对话记录' })).toContainText('这是转述。')
     const due = await user.pool.query(`UPDATE review_invitations SET due_at = now() - interval '1 minute' WHERE user_id = $1`, [user.id])

@@ -1,10 +1,19 @@
-import { materialSourceLimit, materialTextLimit } from '../../../src/contracts/conversation'
+import { materialLabelLimit, materialSourceLimit, materialTextLimit } from '../../../src/contracts/conversation'
 import type { ConversationMaterialSelection, ConversationTurn } from '../../../src/contracts/conversation'
 
 // A source for the next message: text the user just pasted or read from a file, or a material already in the library.
 export type Attachment = { label: string; text: string } | { materialId: string; label: string; length: number }
 
 export const attachmentLength = (attachment: Attachment) => 'text' in attachment ? attachment.text.length : attachment.length
+
+// Names a source after its first sentence when the user gives no name.
+export function attachmentLabel(text: string, name = '') {
+  if (name.trim()) return name.trim().slice(0, materialLabelLimit)
+  const firstLine = text.trim().split('\n', 1)[0]?.trim() ?? ''
+  const sentence = /^.+?[。！？.!?]/u.exec(firstLine)?.[0] ?? firstLine
+  const characters = Array.from(sentence.replace(/[。！？.!?]$/u, ''))
+  return characters.length > 20 ? characters.slice(0, 19).join('') + '…' : characters.join('') || '我的原文'
+}
 
 export interface ActiveDiscussion {
   requestId: string

@@ -3,7 +3,6 @@ import type { ComponentType, ReactNode } from 'react'
 import type { ConversationList, ConversationListItem } from '../../../src/contracts/conversation'
 import type { User } from '../../../src/contracts/session'
 import { AccountView } from './AccountView'
-import { ActivityPage } from './ActivityPage'
 import { AgentSettings } from './AgentSettings'
 import { ConversationView } from './ConversationView'
 import { icons } from './icons'
@@ -11,7 +10,7 @@ import { TodayView } from './TodayView'
 import { LibraryView } from './LibraryView'
 import { ConversationSearchView } from './ConversationSearchView'
 import { SharePage } from './SharePage'
-import { activityRoute, conversationRoute, libraryRoute, searchRoute, shareRoute } from './routes'
+import { conversationRoute, libraryRoute, searchRoute, shareRoute } from './routes'
 
 export { conversationHref, conversationRoute } from './routes'
 export { useHash } from './use-hash'
@@ -33,6 +32,8 @@ export interface WorkspacePageProps {
   listing?: ConversationListItem
   // A conversation the user just started from the keyboard or with a mouse opens ready to type into.
   focusComposer?: boolean
+  // The conversation header hosts the narrow workspace controls beside its title.
+  mobileNavigation?: ReactNode
 }
 
 interface WorkspacePage {
@@ -81,12 +82,6 @@ const pages: readonly WorkspacePage[] = [...navigation, conversation, {
   paneClassName: 'page-pane',
   View: ConversationSearchView,
   matches: hash => searchRoute(hash) !== null,
-}, {
-  href: '#/activities',
-  title: '活动',
-  paneClassName: 'page-pane',
-  View: ActivityPage,
-  matches: hash => activityRoute(hash) !== null,
 }, {
   href: '#/settings',
   title: '运行设置',

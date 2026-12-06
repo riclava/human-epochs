@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { agentSettingLimits, agentSettingsSchema, agentSettingsViewSchema, deepSeekContextTokens, defaultAgentSettings,
   isDeepSeekEndpoint, modelBaseUrlSchema, saveAgentSettingsRequestSchema } from '../../../src/contracts/agent-settings'
-import type { AgentSettingsView, SettingsAdvice } from '../../../src/contracts/agent-settings'
+import type { AgentSettingsView } from '../../../src/contracts/agent-settings'
 import { HttpError, request } from './api'
-import { SettingsAssistant } from './SettingsAssistant'
 import type { WorkspacePageProps } from './workspace-pages'
 
 type Key = keyof typeof agentSettingLimits
@@ -144,26 +143,7 @@ function SettingsForm({ initial, userId, onUnauthorized, onReload }: {
     setStatus('idle')
   }
 
-  function apply(changes: SettingsAdvice['changes']) {
-    const entries = fields.filter(({ key }) => changes[key] !== undefined).map(({ key }) => [key, String(changes[key])])
-    setDraft(current => ({ ...current, ...Object.fromEntries(entries) }))
-    if (changes.modelId) setModelId(changes.modelId)
-    setInvalid(new Set())
-    setStatus('idle')
-  }
-
-  function describe(changes: SettingsAdvice['changes']) {
-    const lines = fields.flatMap(({ key, label, unit }) => changes[key] === undefined ? [] : [
-      `${label} ${value(key)} → ${formatNumber.format(changes[key])} ${unit}`,
-    ])
-    if (changes.modelId) lines.unshift(`模型 ID ${modelId} → ${changes.modelId}`)
-    return lines
-  }
-
   return (
-    <>
-    <SettingsAssistant onlineModelAvailable={saved.onlineModelAvailable} userId={userId} getDraft={() => parseDraft().data}
-      describe={describe} apply={apply} onUnauthorized={onUnauthorized} locked={locked} />
     <form className="settings-form" onSubmit={save} noValidate aria-busy={saving}>
       <section className="settings-section" aria-labelledby="model-connection-heading">
         <div className="settings-section-heading">
@@ -253,7 +233,6 @@ function SettingsForm({ initial, userId, onUnauthorized, onReload }: {
         </div>
       </footer>
     </form>
-    </>
   )
 }
 

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createApp } from '../src/app/create-app.js'
 import type { MaterialPrompt } from '../src/runtime/model.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 

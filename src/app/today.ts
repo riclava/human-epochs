@@ -2,13 +2,12 @@ import type { Pool, PoolClient } from "pg";
 import type { TodayPending, TodayReview, TodayView } from "../contracts/today.js";
 import { readDueReviewInvitation } from "../objects/reviews/invitations.js";
 import { inTransaction } from "../storage/transaction.js";
-import { listConversations } from "../objects/conversations/conversations.js";
 import { readLearningGoals } from "../objects/goals/goals.js";
 
 const pendingLimit = 5;
 
 async function dueReview(db: PoolClient, userId: string, now: Date): Promise<TodayReview | null> {
-  const invitation = await readDueReviewInvitation(db, userId, now);
+  const invitation = await readDueReviewInvitation(db, userId, now, { remindersOnly: false });
   if (!invitation) return null;
   const { rows: [origin] } = await db.query<{ conversationId: string; title: string }>(`
     SELECT c.id AS "conversationId", c.title FROM review_invitations r
@@ -76,7 +75,6 @@ export function readToday(pool: Pool, userId: string, now: Date): Promise<TodayV
         latestResult: goal.activity.latestResult, conversationId: goal.activity.conversations[0]?.id ?? null,
       })),
       pending,
-      recentConversations: (await listConversations(db, userId)).conversations.filter(item => !item.archived).slice(0, 3),
     };
   });
 }

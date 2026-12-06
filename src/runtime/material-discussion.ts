@@ -49,7 +49,9 @@ function interpret(text: string, prompt: MaterialPrompt, sources: ConversationSo
   if ("problems" in verified) return { kind: "rejected", problems: verified.problems };
   const explanation: MaterialExplanation = { replyBlocks: verified.blocks, explanationSource: "model" };
   const answered = !!prompt.review && parsed.data.reviewAnswered === true;
-  const outcome = answered ? reviewOutcome(parsed.data.reviewOutcome) : undefined;
+  const assessment = answered ? reviewOutcome(parsed.data.reviewOutcome) : undefined;
+  const outcome = assessment?.result === "recalled" && prompt.review?.hintUsed
+    ? { result: "partial" as const, note: "你参考提示后答出了要点。" } : assessment;
   const mayOffer = prompt.offerReview && (!prompt.review || answered);
   const review = mayOffer ? reviewProposal(parsed.data.review, sources) : undefined;
   // Only an answer recalled in full is evidence enough to suggest new progress; anything malformed is left out.

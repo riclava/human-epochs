@@ -229,6 +229,8 @@ export interface UserConversationTurn {
   explanationSource?: 'model' | 'course' | 'excerpt'
   // Personal memories the published reply was given. Only the conversation snapshot carries them.
   memoryIds?: string[]
+  canStartPractice?: true
+  practiceFollowup?: { reviewInvitationId: string; scheduled: boolean }
 }
 
 export interface ReviewQuestionTurn {
@@ -237,7 +239,11 @@ export interface ReviewQuestionTurn {
   status: 'complete'
   questionBlocks: ConversationContent
   reviewInvitationId?: string
+  hint?: { text?: string }
 }
+
+export const startPracticeSchema = z.strictObject({ commandId: requestId, originRequestId: requestId })
+export type StartPractice = z.infer<typeof startPracticeSchema>
 
 export type ConversationTurn = UserConversationTurn | ReviewQuestionTurn
 
@@ -307,7 +313,6 @@ export interface ConversationSnapshot extends PersonalMemorySnapshot {
   reviewInvitation?: ReviewInvitation
   // Proposals in these replies that were carried out: by the user's own confirmation, or under a grant.
   proposalOutcomes: Record<string, 'accepted' | 'delegated'>
-  starter?: Pick<ConversationMaterialOption, 'discussionVersion' | 'title' | 'question'>
 }
 
 export type ConversationProgress = 'reading_sources' | 'checking_citations'

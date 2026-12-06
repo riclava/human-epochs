@@ -3,7 +3,7 @@ import type { AgentSettings } from "../../contracts/agent-settings.js";
 import { conversationContentText, type ConversationMaterialContext } from "../../contracts/conversation.js";
 import type { PersonalMemory } from "../../contracts/personal-memory.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
-import { readPendingReview, readReviewInvitations, reviewRemindersEnabled, reviewSourceValid } from "../../objects/reviews/invitations.js";
+import { readPendingReview, readReviewInvitations, reviewSourceValid } from "../../objects/reviews/invitations.js";
 import { limitModelHistory } from "../../runtime/model-history.js";
 import type { ConversationMessage } from "../../runtime/model.js";
 import type { TurnContext } from "../../runtime/run-turn.js";
@@ -28,11 +28,11 @@ export function loadContext(
       const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
       if (!review) throw new Error("Review source unavailable");
       const { source, question: reviewQuestion, answer } = review.proposal;
-      const offer = online && await reviewRemindersEnabled(db, userId);
       const goal = online ? await readConversationGoal(db, userId, requestId) : undefined;
       const context: TurnContext = { kind: "material", prompt: {
-        question: text, history: [question], sources: [source], ...(offer ? { offerReview: true } : {}),
-        review: { question: reviewQuestion, answer },
+        question: text, history: [question], sources: [source], ...(online ? { offerReview: true } : {}),
+        review: { question: reviewQuestion, answer, ...(review.hintClaimed ? { hintUsed: true } : {}),
+          ...(review.manual ? { manual: true } : {}) },
         ...(goal ? { currentGoal: { title: goal.title, motivation: goal.motivation, progress: goal.progress } } : {}),
       }, ...(goal ? { currentGoalId: goal.id } : {}) };
       return { context, memory: undefined };
@@ -46,8 +46,7 @@ export function loadContext(
     const publication = materialContext && publishedDiscussions.find(item => item.discussionVersion === materialContext.discussionVersion);
     // Any material whose sources are still valid can be reviewed later, whether it is a course or the user's own text.
     const offer = online && materialContext && !reference
-      && materialContext.sources.every(source => reviewSourceValid(materialContext.discussionVersion, source))
-      && await reviewRemindersEnabled(db, userId);
+      && materialContext.sources.every(source => reviewSourceValid(materialContext.discussionVersion, source));
 
     const context: TurnContext = materialContext
       ? {

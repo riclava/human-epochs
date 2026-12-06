@@ -1,6 +1,5 @@
 import type { Pool, PoolClient } from "pg";
 import type { ConversationProgress, ConversationSnapshot, ConversationTurn, SendConversationCommand, UserConversationTurn } from "../../contracts/conversation.js";
-import { publishedDiscussions } from "../../courses/catalog.js";
 import { readConfirmedReschedules, readDueReviewInvitation } from "../../objects/reviews/invitations.js";
 import type { ObserveRun } from "../../runtime/diagnostics.js";
 import type { ReplyDelta } from "../../runtime/model.js";
@@ -12,6 +11,7 @@ import { readPersonalMemories } from "../../objects/memories/memories.js";
 import { loadContext } from "./context.js";
 import { isDeletedConversation, readConversationHeading } from "../../objects/conversations/conversations.js";
 import { listMaterials } from "./materials.js";
+import { createPracticeStarter } from "./practice.js";
 import { isActiveAttempt, publishTurn, readTurns, receiveTurn, stopActiveTurn, type TurnMemory } from "./turns.js";
 
 type PreparedTurn =
@@ -129,10 +129,9 @@ export function createConversationService(
       const personal = await readPersonalMemories(db, userId);
       return { turns, heading, reviewInvitation, personal, proposalOutcomes: await readProposalOutcomes(db, userId, turns) };
     }), settings.view()]);
-    const starter = !turns.length && onlineModelAvailable ? publishedDiscussions[0] : undefined;
-    return { conversationId, ...heading, turns, ...personal, proposalOutcomes, mode: onlineModelAvailable ? "model" : "guided", ...(reviewInvitation ? { reviewInvitation } : {}),
-      ...(starter ? { starter: { discussionVersion: starter.discussionVersion, title: starter.title, question: starter.question } } : {}) };
+    return { conversationId, ...heading, turns, ...personal, proposalOutcomes, mode: onlineModelAvailable ? "model" : "guided",
+      ...(reviewInvitation ? { reviewInvitation } : {}) };
   }
 
-  return { prepareTurn, stopTurn, readSnapshot, listMaterials };
+  return { prepareTurn, stopTurn, readSnapshot, listMaterials, startPractice: createPracticeStarter(pool, settings, now) };
 }

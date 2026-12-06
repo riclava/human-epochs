@@ -1,9 +1,3 @@
-CREATE TABLE course_versions (
-  version text PRIMARY KEY,
-  public_content jsonb NOT NULL CHECK (jsonb_typeof(public_content) = 'object'),
-  private_content jsonb NOT NULL CHECK (jsonb_typeof(private_content) = 'object')
-);
-
 CREATE TABLE users (
   id uuid PRIMARY KEY,
   email text NOT NULL UNIQUE CHECK (email = lower(email)),
@@ -35,12 +29,12 @@ CREATE TABLE agent_settings (
 CREATE TABLE command_receipts (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   command_id uuid NOT NULL,
-  object_type text NOT NULL CHECK (object_type IN ('conversation', 'material', 'memory', 'goal', 'review', 'delegation', 'activity')),
+  object_type text NOT NULL CHECK (object_type IN ('conversation', 'material', 'memory', 'goal', 'review', 'delegation')),
   -- The object the command acted on, when it names one.
   object_id uuid,
   fingerprint text NOT NULL CHECK (length(fingerprint) = 64),
-  -- What the command produced that a replay must answer with: a claimed hint, a published review question, or the
-  -- Agent proposal it carried out.
+  -- What the command produced that a replay must answer with: a published review question or the Agent
+  -- proposal it carried out.
   result jsonb CHECK (result IS NULL OR jsonb_typeof(result) = 'object'),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (user_id, command_id)
@@ -50,38 +44,6 @@ CREATE INDEX command_receipts_by_object ON command_receipts (user_id, object_typ
 CREATE INDEX command_receipts_by_proposal ON command_receipts (user_id, (result->>'proposalBlockId'))
   WHERE result ? 'proposalBlockId';
 
-CREATE TABLE activities (
-  id uuid PRIMARY KEY,
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title text NOT NULL,
-  seed_key text,
-  course_version text NOT NULL REFERENCES course_versions(version),
-  claimed_hints text[] NOT NULL DEFAULT '{}',
-  revision integer NOT NULL CHECK (revision > 0),
-  UNIQUE (user_id, seed_key),
-  UNIQUE (user_id, id)
-);
-
-CREATE INDEX activities_by_user ON activities (user_id);
-
-CREATE TABLE activity_conversation_turns (
-  position bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id uuid NOT NULL,
-  activity_id uuid NOT NULL,
-  request_id uuid NOT NULL,
-  expected_revision integer NOT NULL CHECK (expected_revision > 0),
-  message_text text NOT NULL,
-  intent text NOT NULL CHECK (intent IN ('message', 'hint')),
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'conflict')),
-  reply_text text,
-  CHECK ((status = 'pending') = (reply_text IS NULL)),
-  UNIQUE (activity_id, request_id),
-  FOREIGN KEY (user_id, activity_id) REFERENCES activities(user_id, id) ON DELETE CASCADE
-);
-
-CREATE INDEX activity_conversation_by_activity ON activity_conversation_turns (activity_id, position);
-CREATE UNIQUE INDEX activity_conversation_one_pending ON activity_conversation_turns (activity_id) WHERE status = 'pending';
-
 CREATE TABLE conversations (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   id uuid NOT NULL,
@@ -90,7 +52,7 @@ CREATE TABLE conversations (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- The learning goal this conversation belongs to. Reviews and discussions in it follow the same goal.
   goal_id uuid,
-  -- A pinned conversation stays at the top of the sidebar. An archived one leaves the sidebar and Today until the
+  -- A pinned conversation stays at the top of the sidebar. An archived one leaves the sidebar until the
   -- user writes in it again; it cannot be pinned at the same time.
   pinned_at timestamptz,
   archived_at timestamptz,
@@ -177,6 +139,9 @@ CREATE TABLE review_invitations (
   due_at timestamptz NOT NULL,
   proposal jsonb NOT NULL,
   question_request_id uuid,
+  hint_claimed_at timestamptz CHECK (hint_claimed_at IS NULL OR question_request_id IS NOT NULL),
+  scheduled boolean NOT NULL DEFAULT true,
+  manual boolean NOT NULL DEFAULT false,
   cancelled boolean NOT NULL DEFAULT false,
   -- When a push reminder was sent for it, so each review is announced once.
   notified_at timestamptz,
@@ -185,7 +150,7 @@ CREATE TABLE review_invitations (
   FOREIGN KEY (user_id, origin_request_id) REFERENCES conversation_turns(user_id, request_id) ON DELETE CASCADE
 );
 
-CREATE UNIQUE INDEX one_pending_review_invitation ON review_invitations (user_id)
+CREATE UNIQUE INDEX one_pending_review_per_topic ON review_invitations (user_id, origin_request_id)
   WHERE question_request_id IS NULL AND NOT cancelled;
 
 -- One row per answered review question: how well the user recalled it, and why the model judged so.
@@ -209,17 +174,6 @@ CREATE TABLE review_topic_stops (
   origin_request_id uuid NOT NULL,
   PRIMARY KEY (user_id, origin_request_id),
   FOREIGN KEY (user_id, origin_request_id) REFERENCES conversation_turns(user_id, request_id) ON DELETE CASCADE
-);
-
-CREATE TABLE discussion_activities (
-  user_id uuid NOT NULL,
-  discussion_id uuid NOT NULL,
-  source_request_id uuid NOT NULL,
-  activity_id uuid NOT NULL UNIQUE,
-  PRIMARY KEY (user_id, discussion_id),
-  FOREIGN KEY (user_id, discussion_id) REFERENCES conversation_turns(user_id, request_id),
-  FOREIGN KEY (user_id, source_request_id) REFERENCES conversation_turns(user_id, request_id),
-  FOREIGN KEY (user_id, activity_id) REFERENCES activities(user_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE personal_memories (
@@ -351,7 +305,7 @@ CREATE TABLE push_subscriptions (
 CREATE INDEX push_subscriptions_by_user ON push_subscriptions (user_id);
 
 CREATE INDEX review_invitations_to_announce ON review_invitations (due_at)
-  WHERE notified_at IS NULL AND question_request_id IS NULL AND NOT cancelled;
+  WHERE scheduled AND notified_at IS NULL AND question_request_id IS NULL AND NOT cancelled;
 
 -- What the user lets the Agent do without asking each time. A grant names one action, the object it may touch, until
 -- when and how many times; every execution checks it again. Revoking keeps the row so replayed commands are recognised.
@@ -359,12 +313,11 @@ CREATE TABLE delegations (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   id uuid NOT NULL,
   revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
-  action text NOT NULL CHECK (action IN ('goal_progress', 'save_memory', 'reschedule_review', 'email_review_reminder')),
-  -- The object: the goal whose progress may change, the memory kinds that may be saved, or the address mail goes to.
+  action text NOT NULL CHECK (action IN ('goal_progress', 'save_memory', 'reschedule_review')),
+  -- The object: the goal whose progress may change or the memory kinds that may be saved.
   -- Rescheduling applies to the user's own reviews and names no further object.
   goal_id uuid,
   memory_kinds text[] CHECK (memory_kinds <@ ARRAY['statement', 'wish']::text[] AND cardinality(memory_kinds) > 0),
-  email text CHECK (email = lower(email)),
   expires_at timestamptz NOT NULL,
   max_uses integer NOT NULL CHECK (max_uses BETWEEN 1 AND 100),
   uses integer NOT NULL DEFAULT 0 CHECK (uses BETWEEN 0 AND max_uses),
@@ -378,19 +331,18 @@ CREATE TABLE delegations (
   FOREIGN KEY (user_id, goal_id) REFERENCES learning_goals(user_id, id) ON DELETE CASCADE,
   CHECK ((proposal_request_id IS NULL) = (proposal_block_id IS NULL)),
   CHECK (CASE action
-    WHEN 'goal_progress' THEN goal_id IS NOT NULL AND memory_kinds IS NULL AND email IS NULL
-    WHEN 'save_memory' THEN goal_id IS NULL AND memory_kinds IS NOT NULL AND email IS NULL
-    WHEN 'reschedule_review' THEN goal_id IS NULL AND memory_kinds IS NULL AND email IS NULL
-    ELSE goal_id IS NULL AND memory_kinds IS NULL AND email IS NOT NULL END)
+    WHEN 'goal_progress' THEN goal_id IS NOT NULL AND memory_kinds IS NULL
+    WHEN 'save_memory' THEN goal_id IS NULL AND memory_kinds IS NOT NULL
+    WHEN 'reschedule_review' THEN goal_id IS NULL AND memory_kinds IS NULL END)
 );
 
 CREATE UNIQUE INDEX delegations_by_proposal ON delegations (user_id, proposal_block_id) WHERE proposal_block_id IS NOT NULL;
 
--- One thing the Agent did under a grant. The operation ID is what prompted it (a reply block, a memory proposal or a
--- due review), so the same prompt never acts twice. `detail` keeps what undoing needs and names the object touched.
+-- The operation ID is the reply block or memory proposal that prompted the action and prevents repeat execution.
+-- `detail` keeps what undoing needs and names the object touched.
 CREATE TABLE delegation_executions (
   user_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('goal_progress', 'save_memory', 'reschedule_review', 'email_review_reminder')),
+  action text NOT NULL CHECK (action IN ('goal_progress', 'save_memory', 'reschedule_review')),
   operation_id uuid NOT NULL,
   delegation_id uuid NOT NULL,
   -- The conversation turn it came from, when it came from one.

@@ -5,7 +5,7 @@ const text = (max: number) => z.string().trim().min(1).max(max)
   .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value));
 const proposalSchema = z.strictObject({
   topic: text(80), question: text(600), answer: text(800), afterDays: z.int().min(1).max(30),
-  sourceId: text(160), quote: text(1200),
+  sourceId: text(160), quote: text(1200), hint: text(300).optional(),
 });
 
 export type ReviewProposal = Omit<z.infer<typeof proposalSchema>, "sourceId"> & { source: ConversationSource };

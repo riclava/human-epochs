@@ -24,6 +24,13 @@ export type Applied<Reason extends string, Result> =
   | { kind: "done"; result: Result }
   | { kind: "refused"; reason: Reason | "reused" };
 
+export async function readCommandReceipt<Result>(db: Pool | PoolClient, userId: string, type: ObjectType, command: { commandId: string }) {
+  const { rows: [receipt] } = await db.query<{ fingerprint: string; result: Result }>(
+    "SELECT fingerprint, result FROM command_receipts WHERE user_id = $1 AND command_id = $2", [userId, command.commandId]);
+  return receipt && (receipt.fingerprint === commandFingerprint(type, command)
+    ? { kind: "done", result: receipt.result } as const : { kind: "refused", reason: "reused" } as const);
+}
+
 // Runs a command inside a transaction that already holds the user's lock. A command ID seen before answers from its
 // receipt: the same content gets what it produced then, other content is refused as reused. A refused command writes
 // no receipt, so the same ID can be sent again; callers that roll back on refusal also discard what it wrote.
@@ -31,15 +38,13 @@ export async function applyCommand<Reason extends string, Result>(
   db: PoolClient, userId: string, type: ObjectType, command: { commandId: string },
   execute: () => Promise<Reason | Executed<Result>>,
 ): Promise<Applied<Reason, Result>> {
-  const fingerprint = commandFingerprint(type, command);
-  const { rows: [receipt] } = await db.query<{ fingerprint: string; result: Result }>(
-    "SELECT fingerprint, result FROM command_receipts WHERE user_id = $1 AND command_id = $2", [userId, command.commandId]);
-  if (receipt) return receipt.fingerprint === fingerprint ? { kind: "done", result: receipt.result } : { kind: "refused", reason: "reused" };
+  const receipt = await readCommandReceipt<Result>(db, userId, type, command);
+  if (receipt) return receipt;
   const executed = await execute();
   if (typeof executed === "string") return { kind: "refused", reason: executed };
   await db.query(`
     INSERT INTO command_receipts (user_id, command_id, object_type, object_id, fingerprint, result) VALUES ($1, $2, $3, $4, $5, $6)
-  `, [userId, command.commandId, type, executed.objectId, fingerprint, executed.result]);
+  `, [userId, command.commandId, type, executed.objectId, commandFingerprint(type, command), executed.result]);
   return { kind: "done", result: executed.result };
 }
 

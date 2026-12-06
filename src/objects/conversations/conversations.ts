@@ -60,17 +60,33 @@ export async function retireReplies(db: PoolClient, userId: string, requestIds: 
   `, [userId, requestIds]);
 }
 
+// A review can have been opened in a different conversation from its evidence.
+export async function retireReviewTurns(db: PoolClient, userId: string, invitationIds: string[]) {
+  if (!invitationIds.length) return;
+  const filter = "user_id = $1 AND review_invitation_id = ANY($2::uuid[])";
+  const { rows } = await db.query<{ requestId: string }>(`
+    SELECT request_id AS "requestId" FROM conversation_turns WHERE ${filter} AND reply_blocks IS NOT NULL
+  `, [userId, invitationIds]);
+  await retireReplies(db, userId, rows.map(row => row.requestId));
+  await db.query(`
+    UPDATE conversation_turns t SET question_blocks = (
+      SELECT jsonb_agg(jsonb_build_object('kind', 'unavailable', 'id', block->>'id') ORDER BY position)
+      FROM jsonb_array_elements(t.question_blocks) WITH ORDINALITY AS b(block, position)
+    ) WHERE ${filter} AND question_blocks IS NOT NULL
+  `, [userId, invitationIds]);
+}
+
 // Deleting a conversation removes its turns and everything derived only from them: replies, review invitations,
 // memory suggestions, extraction jobs and summaries. Records the user confirmed elsewhere survive: a personal memory
-// saved from one of its messages loses only its source link, and an activity started from a discussion loses only
-// the link to that discussion.
+// saved from one of its messages loses only its source link.
 async function deleteConversation(db: PoolClient, userId: string, conversationId: string) {
   const turns = "SELECT request_id FROM conversation_turns WHERE user_id = $1 AND conversation_id = $2";
+  const { rows: invitations } = await db.query<{ id: string }>(`
+    SELECT id FROM review_invitations WHERE user_id = $1 AND (id IN (${turns}) OR origin_request_id IN (${turns}))
+  `, [userId, conversationId]);
+  await retireReviewTurns(db, userId, invitations.map(invitation => invitation.id));
   await db.query(`UPDATE personal_memories SET source_request_id = NULL WHERE user_id = $1 AND source_request_id IN (${turns})`,
     [userId, conversationId]);
-  await db.query(`
-    DELETE FROM discussion_activities WHERE user_id = $1 AND (discussion_id IN (${turns}) OR source_request_id IN (${turns}))
-  `, [userId, conversationId]);
   const deleted = await db.query("DELETE FROM conversations WHERE user_id = $1 AND id = $2", [userId, conversationId]);
   if (!deleted.rowCount) return false;
   await db.query("INSERT INTO deleted_conversations (user_id, id) VALUES ($1, $2)", [userId, conversationId]);

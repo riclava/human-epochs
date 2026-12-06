@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createApp } from '../src/app/create-app.js'
 import type { ConversationSnapshot } from '../src/contracts/conversation.js'
-import { hasTodayContent, type TodayView } from '../src/contracts/today.js'
+import type { TodayView } from '../src/contracts/today.js'
 import type { MaterialPrompt, ModelClient } from '../src/runtime/model.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 
@@ -13,7 +13,7 @@ const pool = useTestDatabase()
 const notes = { label: '锋面笔记', text: '冷锋过境时气温下降、气压上升，常伴随短时降水。' }
 const quote = '冷锋过境时气温下降、气压上升'
 
-test('Today gathers the due review, active goals, open proposals and recent conversations', { timeout: 20_000 }, async t => {
+test('Today gathers the due review, active goals and open proposals', { timeout: 20_000 }, async t => {
   const user = await createTestUser(pool)
   t.after(() => removeTestUser(pool, user.id))
   let time = Date.now()
@@ -38,8 +38,7 @@ test('Today gathers the due review, active goals, open proposals and recent conv
   const goalCommand = (payload: object) => post('/api/learning-goals/commands', { commandId: randomUUID(), motivation: '', progress: '', status: 'active', ...payload })
 
   const empty = await today()
-  assert.deepEqual(empty, { review: null, goals: [], pending: [], recentConversations: [] })
-  assert.equal(hasTodayContent(empty), false, 'a new user goes straight to a conversation')
+  assert.deepEqual(empty, { review: null, goals: [], pending: [] })
 
   const goalId = randomUUID()
   await goalCommand({ operation: 'create', commandId: goalId, title: '看懂天气图', progress: '认识了等压线' })
@@ -83,5 +82,4 @@ test('Today gathers the due review, active goals, open proposals and recent conv
   time += 49 * 3_600_000
   const view = await today()
   assert.deepEqual(view.review && { topic: view.review.topic, conversationId: view.review.conversationId }, { topic: '冷锋过境', conversationId: discussion })
-  assert.deepEqual(view.recentConversations.map(item => item.conversationId), [discussion, stray, started])
 })

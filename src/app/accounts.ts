@@ -26,10 +26,8 @@ async function lockedPasswordHash(db: PoolClient, userId: string) {
   return user?.passwordHash;
 }
 
-// Deleting an account removes everything the user owns. Most tables follow the user row; discussion activities
-// point at turns without following them, so they go first.
+// Everything the user owns follows the user row.
 async function deleteAccount(db: PoolClient, userId: string) {
-  await db.query("DELETE FROM discussion_activities WHERE user_id = $1", [userId]);
   await db.query("DELETE FROM users WHERE id = $1", [userId]);
 }
 

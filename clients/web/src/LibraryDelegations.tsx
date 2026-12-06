@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { delegationActionLabels, memoryKindLabels, type Delegation, type DelegationExecution } from '../../../src/contracts/delegation'
 import type { LearningGoal } from '../../../src/contracts/learning-goal'
-import { DelegationGrantForm, PeriodFields, readPeriod } from './DelegationGrantForm'
+import { DelegationGrantDialog, PeriodFields, readPeriod } from './DelegationGrantDialog'
 import { delegationStateLabels } from './library-items'
 import type { LibrarySectionProps } from './LibraryView'
 import { useObject, type Unsent } from './objects-client'
@@ -16,7 +16,6 @@ const daysLeft = (iso: string) => Math.max(1, Math.ceil((new Date(iso).getTime()
 function objectOf(delegation: Delegation) {
   if (delegation.goal) return `目标「${delegation.goal.title}」`
   if (delegation.memoryKinds) return delegation.memoryKinds.map(kind => memoryKindLabels[kind]).join('、')
-  if (delegation.email) return `发到 ${delegation.email}`
   return '你的复习'
 }
 
@@ -26,7 +25,6 @@ function describe({ action, target, result }: DelegationExecution) {
     case 'goal_progress': return target ? `把「${target}」的进展更新为：${result}` : '更新过一个已删除目标的进展'
     case 'save_memory': return target ? `保存了记忆：${target}` : '保存过一条记忆（已忘记）'
     case 'reschedule_review': return target ? `把复习「${target}」改到 ${result ? day(result) : ''}` : '调整过一次复习时间（这道复习已不在）'
-    case 'email_review_reminder': return target ? `发邮件提醒复习「${target}」` : '发过一封复习提醒邮件'
   }
 }
 
@@ -77,7 +75,11 @@ function DelegationItem({ delegation, run, onDone }: { delegation: Delegation; r
       {!editing && error && <p role="alert" className="form-error">{error}</p>}
     </div>
     {delegation.state !== 'revoked' && !editing && <RowActions label={label + ' 的操作'}>{close => <>
-      <button type="button" onClick={() => { close(false); setEditing(true) }} aria-label={`修改 ${label} 的期限和次数`}>修改期限和次数</button>
+      <button type="button" onClick={() => {
+        close(false)
+        setEditing(true)
+        requestAnimationFrame(() => item.current?.querySelector('input')?.focus())
+      }} aria-label={`修改 ${label} 的期限和次数`}>修改期限和次数</button>
       <button type="button" className="danger" disabled={busy} aria-label={`撤销授权：${label}`}
         onClick={() => { close(); void act({ operation: 'revoke', id: delegation.id }, `已撤销「${label}」。之后 Agent 会重新逐项询问。`) }}>
         撤销授权</button>
@@ -115,7 +117,7 @@ export function LibraryDelegations({ userId, onUnauthorized, initial, onChange, 
   const { view, loadError, reload, run } = useObject('delegation', userId, onUnauthorized, { initial, onChange })
   const [status, setStatus] = useState('')
   const delegations = view?.delegations.filter(item =>
-    matchesQuery(query, delegationActionLabels[item.action], item.goal?.title, item.email)) ?? []
+    matchesQuery(query, delegationActionLabels[item.action], item.goal?.title)) ?? []
 
   return <div>
     <p role="status" className="sr-only">{status}</p>
@@ -125,15 +127,14 @@ export function LibraryDelegations({ userId, onUnauthorized, initial, onChange, 
     </div>}
     {view && <>
       <section className="object-group" aria-labelledby="delegations-current">
-        <h2 id="delegations-current">授权</h2>
+        <div className="library-list-heading">
+          <h2 id="delegations-current">授权</h2>
+          <DelegationGrantDialog goals={goals} run={run} onGranted={setStatus} />
+        </div>
         {delegations.length ? <ul className="object-list goal-list">{delegations.map(delegation =>
           <DelegationItem key={delegation.id} delegation={delegation} run={run} onDone={setStatus} />)}</ul>
           : <p className="empty-state">{query ? `没有找到「${query}」相关的授权。`
-            : '还没有代办授权。在对话里说「以后这类事你直接做」，Agent 会提议授权；也可以在下面自己添加。'}</p>}
-      </section>
-      <section className="object-group" aria-labelledby="delegations-new">
-        <h2 id="delegations-new">添加授权</h2>
-        <DelegationGrantForm view={view} goals={goals} run={run} />
+            : '还没有代办授权。你可以添加授权，也可以在对话里请 Agent 以后直接处理。'}</p>}
       </section>
       <section className="object-group" aria-labelledby="delegations-records">
         <h2 id="delegations-records">代办记录</h2>

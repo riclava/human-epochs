@@ -1,4 +1,3 @@
-import type { ConversationListItem } from './conversation.js'
 import type { LearningGoalActivity } from './learning-goal.js'
 
 export interface TodayReview {
@@ -33,7 +32,4 @@ export interface TodayView {
   review: TodayReview | null
   goals: TodayGoal[]
   pending: TodayPending[]
-  recentConversations: ConversationListItem[]
 }
-
-export const hasTodayContent = (view: TodayView) => !!view.review || view.goals.length > 0 || view.pending.length > 0

@@ -1,35 +1,11 @@
-import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { reviewCommandSchema, type ReviewCommand } from "../../contracts/learning.js";
-import { touchConversation } from "../conversations/conversations.js";
+import type { ObjectResults } from "../../contracts/objects.js";
 import type { ObjectDefinition } from "../definition.js";
 import { readProposal } from "../proposals.js";
-import { answerReviewInvitation, moveReviewInvitation, stopReviewReminders } from "./invitations.js";
+import { answerReviewInvitation, claimReviewHint, moveReviewInvitation, scheduleFollowup, stopReviewReminders } from "./invitations.js";
+import { publishReviewQuestion } from "./question.js";
 import { readLearningRecord, resumeReviewReminders, stopReviewTopic } from "./record.js";
-
-// An invitation belongs to the user, so the question is published in whichever conversation accepted it, unless a
-// reply is being written there.
-async function publishReviewQuestion(
-  db: PoolClient, userId: string, conversationId: string, requestId: string, reviewInvitationId: string, question: string,
-) {
-  const { rowCount: generating } = await db.query(`
-    SELECT 1 FROM conversation_turns
-    WHERE user_id = $1 AND conversation_id = $2 AND status = 'pending' AND lease_until > clock_timestamp()
-  `, [userId, conversationId]);
-  if (generating) return false;
-  if (!await touchConversation(db, userId, conversationId, question)) return false;
-  const questionBlocks = JSON.stringify([{ id: randomUUID(), kind: "text", text: question }]);
-  const inserted = await db.query(`
-    INSERT INTO conversation_turns (user_id, conversation_id, request_id, question_blocks, status, review_invitation_id, kind, published_at)
-    VALUES ($1, $2, $3, $4, 'complete', $5, 'review_question', clock_timestamp()) ON CONFLICT (user_id, request_id) DO NOTHING
-  `, [userId, conversationId, requestId, questionBlocks, reviewInvitationId]);
-  if (inserted.rowCount !== 1) return false;
-  await db.query(`
-    UPDATE conversation_turns SET status = 'failed', lease_until = NULL
-    WHERE user_id = $1 AND conversation_id = $2 AND status IN ('pending', 'retryable') AND request_id <> $3
-  `, [userId, conversationId, requestId]);
-  return true;
-}
 
 type RescheduleCommand = Extract<ReviewCommand, { operation: "reschedule" }>;
 
@@ -58,15 +34,26 @@ export const reviewObject: ObjectDefinition<"review", "missing" | "conflict"> = 
   },
   read: (db, userId) => readLearningRecord(db, userId),
   async execute(db, userId, command, { now }) {
-    const done = (result: { questionRequestId: string } | { proposalBlockId: string } | null) => ({ objectId: objectOf(command), result });
+    const done = (result: ObjectResults["review"]) => ({ objectId: objectOf(command), result });
     switch (command.operation) {
       case "accept":
+      case "start_review": {
+        const { operation, conversationId, commandId, reviewInvitationId } = command;
+        const started = await answerReviewInvitation(db, userId, reviewInvitationId, now(), {
+          operation,
+          question: { conversationId, questionRequestId: commandId },
+          publishQuestion: question => publishReviewQuestion(db, userId, conversationId, commandId, reviewInvitationId, question),
+        });
+        return typeof started === "string" ? started : done(started);
+      }
       case "later": {
-        const conversationId = command.operation === "accept" ? command.conversationId : null;
-        const answered = await answerReviewInvitation(db, userId, command, now(), async question => !!conversationId
-          && await publishReviewQuestion(db, userId, conversationId, command.commandId, command.reviewInvitationId, question));
+        const answered = await answerReviewInvitation(db, userId, command.reviewInvitationId, now(), { operation: "later" });
         return typeof answered === "string" ? answered : done(answered);
       }
+      case "request_hint":
+        return await claimReviewHint(db, userId, command.reviewInvitationId, now()) ? done(null) : "missing";
+      case "schedule_followup":
+        return await scheduleFollowup(db, userId, command.reviewInvitationId) ? done(null) : "missing";
       case "reschedule": {
         const moved = await reschedule(db, userId, command, now());
         return typeof moved === "string" ? moved : done(moved);

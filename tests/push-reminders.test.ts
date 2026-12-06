@@ -7,7 +7,7 @@ import { createApp } from '../src/app/create-app.js'
 import { pushEndpointAllowed, processNextPushReminder, type PushSettings } from '../src/app/push-reminders.js'
 import { encryptPushMessage, generateVapidKeys, vapidAuthorization } from '../src/app/web-push.js'
 import type { MaterialPrompt } from '../src/runtime/model.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 
@@ -110,10 +110,14 @@ test('a due review is announced once to each device, and gone or signed-out devi
     endpoint: 'https://attacker.example/collect', keys: { p256dh: browsers[0]!.ecdh.getPublicKey().toString('base64url'), auth: browsers[0]!.auth.toString('base64url') } } })
   assert.equal(refused.statusCode, 400, 'an endpoint outside the push services is refused')
 
-  const response = await server.inject({ method: 'POST', url: '/api/conversation', headers: { cookie: phone },
-    payload: { conversationId: randomUUID(), requestId: randomUUID(), messageText: '冷锋过境会怎样？',
-      materialSelection: { excerpt: { label: '锋面笔记', text: '冷锋过境时气温下降、气压上升。' } } } })
-  await readConversationTurn(response.payload, String(response.headers['content-type']))
+  async function schedule(label: string, text: string) {
+    const response = await server.inject({ method: 'POST', url: '/api/conversation', headers: { cookie: phone },
+      payload: { conversationId: randomUUID(), requestId: randomUUID(), messageText: '冷锋过境会怎样？',
+        materialSelection: { excerpt: { label, text } } } })
+    await readConversationTurn(response.payload, String(response.headers['content-type']))
+  }
+  await schedule('锋面笔记', '冷锋过境时气温下降、气压上升。')
+  await schedule('天气记录', '冷锋过境时气温下降，山间出现短时降雨。')
   assert.equal(await processNextPushReminder(pool, push, now), false, 'nothing is due yet')
 
   time += 49 * 3_600_000
@@ -126,7 +130,9 @@ test('a due review is announced once to each device, and gone or signed-out devi
     const message = JSON.parse(decrypt(item.body, browser.ecdh, browser.auth).toString())
     assert.deepEqual(message, { title: '该复习了', body: '「冷锋过境」到复习时间了，回来试一题吧。', url: '/#/today', tag: message.tag })
   }
-  assert.equal(await processNextPushReminder(pool, push, now), false, 'a review is announced only once')
+  assert.equal(await processNextPushReminder(pool, push, now), true, 'the first notification does not block the other topic')
+  assert.equal(received.length, 4, 'both devices hear about both topics')
+  assert.equal(await processNextPushReminder(pool, push, now), false, 'each review is announced only once')
 
   // A device the push service reports as gone is forgotten; signing out forgets that session's device.
   await pool.query('UPDATE review_invitations SET notified_at = NULL WHERE user_id = $1', [user.id])

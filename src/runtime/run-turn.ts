@@ -9,6 +9,7 @@ import { ModelFailure, type CallModel, type MaterialPrompt, type ReplyDelta, typ
 import { limitModelHistory } from "./model-history.js";
 import { runModelLoop } from "./model-loop.js";
 import { conversationPrompt, memoryDataNote } from "./prompts.js";
+import { generatePractice, type PracticeEvidence } from "./practice.js";
 
 export type TurnContext =
   | { kind: "conversation"; history: ConversationMessage[]; memory?: string; proposals?: ProposalContext }
@@ -116,7 +117,12 @@ export function createTurnRunner(model: ModelClient | null, now = Date.now) {
     return output.replyBlocks.length ? { kind: "complete", output } : { kind: "failed", reason: "empty_reply" };
   }
 
-  return { mode, runTurn };
+  async function preparePractice(evidence: PracticeEvidence, settings: Readonly<AgentSettings>, options: Pick<RunOptions, "observe"> = {}) {
+    if (!model) return;
+    return generatePractice(evidence, modelCaller(model, now() + 90_000, settings, now, options));
+  }
+
+  return { mode, runTurn, preparePractice };
 }
 
 function textReply(text: string, proposals: ProposalContext): TurnReply {

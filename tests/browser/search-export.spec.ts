@@ -2,7 +2,7 @@ import { expect, test as base, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Pool } from 'pg'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 
 const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
   user: async ({}, use) => {
@@ -65,4 +65,29 @@ test('搜索对话后打开匹配的那一轮，并能从账号设置下载自�
   const data = JSON.parse(await readFile((await download.path())!, 'utf8'))
   expect(data.account.email).toBe(user.email)
   expect(data.conversations[0].turns[0].message).toBe('我想了解冷锋过境')
+})
+
+test('资料库在窄屏用分类选择器，切换分类时保留搜索词', async ({ page, user }) => {
+  await page.goto('/#/library')
+  await page.getByLabel('邮箱', { exact: true }).fill(user.email)
+  await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+  await page.getByRole('button', { name: '进入对话' }).click()
+
+  const categories = page.getByRole('navigation', { name: '资料类型' })
+  await page.getByRole('searchbox', { name: '搜索资料库' }).fill('冷锋')
+  await categories.getByRole('link', { name: '对话', exact: true }).click()
+  await expect(page).toHaveURL(/#\/library\/conversations$/u)
+  await expect(page.getByRole('searchbox', { name: '搜索对话' })).toHaveValue('冷锋')
+
+  await page.setViewportSize({ width: 320, height: 568 })
+  const category = page.getByRole('combobox', { name: '资料类型' })
+  await expect(categories).toBeHidden()
+  await expect(category).toHaveValue('conversations')
+  await category.selectOption('materials')
+  await expect(page).toHaveURL(/#\/library\/materials$/u)
+  await expect(page.getByRole('searchbox', { name: '搜索材料' })).toHaveValue('冷锋')
+  const toolbar = page.locator('.library-toolbar')
+  expect(await toolbar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await page.getByRole('button', { name: '清空搜索' }).click()
+  await expect(page.getByRole('searchbox', { name: '搜索材料' })).toBeFocused()
 })

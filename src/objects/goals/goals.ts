@@ -32,7 +32,7 @@ async function readGoalActivity(db: Pool | PoolClient, userId: string) {
   const { rows: conversations } = await db.query<ConversationRow>(`
     SELECT c.goal_id AS "goalId", c.id, c.title, c.updated_at AS "updatedAt", EXISTS (
       SELECT 1 FROM review_invitations r JOIN conversation_turns o ON o.user_id = r.user_id AND o.request_id = r.origin_request_id
-      WHERE r.user_id = c.user_id AND o.conversation_id = c.id AND r.question_request_id IS NULL AND NOT r.cancelled
+      WHERE r.user_id = c.user_id AND o.conversation_id = c.id AND r.scheduled AND r.question_request_id IS NULL AND NOT r.cancelled
         AND r.due_at <= clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM review_topic_stops s WHERE s.user_id = r.user_id AND s.origin_request_id = r.origin_request_id)
     ) AS "reviewDue"
@@ -40,7 +40,7 @@ async function readGoalActivity(db: Pool | PoolClient, userId: string) {
   `, [userId])
   const { rows: reviews } = await db.query<ReviewRow>(`
     SELECT c.goal_id AS "goalId", count(DISTINCT r.origin_request_id)::int AS topics,
-      count(*) FILTER (WHERE r.question_request_id IS NULL AND NOT r.cancelled AND r.due_at <= clock_timestamp()
+      count(*) FILTER (WHERE r.scheduled AND r.question_request_id IS NULL AND NOT r.cancelled AND r.due_at <= clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM review_topic_stops s WHERE s.user_id = r.user_id AND s.origin_request_id = r.origin_request_id))::int AS due,
       (SELECT a.outcome FROM review_attempts a JOIN review_invitations ri ON ri.user_id = a.user_id AND ri.id = a.review_invitation_id
         JOIN conversation_turns ro ON ro.user_id = ri.user_id AND ro.request_id = ri.origin_request_id

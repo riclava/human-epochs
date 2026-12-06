@@ -82,14 +82,21 @@ export async function readDocument(
 }
 
 // Each page starts with its number, so a quoted passage can be traced back to the page it came from.
+const pageMarker = (number: number) => `【第 ${number} 页】\n`
+
 export function pagesText(pages: readonly string[], from: number, to: number) {
-  return pages.slice(from - 1, to).map((text, index) => `【第 ${from + index} 页】\n${text}`).join('\n\n')
+  return pages.slice(from - 1, to).map((text, index) => pageMarker(from + index) + text).join('\n\n')
 }
 
 // The longest page range from the first page that fits in the given character budget.
 export function pagesThatFit(pages: readonly string[], budget: number) {
   let to = 0
-  while (to < pages.length && pagesText(pages, 1, to + 1).length <= budget) to++
+  let length = 0
+  for (const page of pages) {
+    length += pageMarker(to + 1).length + page.length + (to ? 2 : 0)
+    if (length > budget) break
+    to++
+  }
   return to
 }
 

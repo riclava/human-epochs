@@ -1,7 +1,6 @@
 import type { Pool } from "pg";
 import type { Library, ObjectType } from "../contracts/objects.js";
 import { inTransaction } from "../storage/transaction.js";
-import { activityObject } from "./activities/activities.js";
 import { conversationObject } from "./conversations/conversations.js";
 import type { ObjectContext, ObjectDefinition } from "./definition.js";
 import { delegationObject } from "./delegations/delegations.js";
@@ -17,7 +16,6 @@ export const objects: { [T in ObjectType]: ObjectDefinition<T> } = {
   goal: goalObject,
   review: reviewObject,
   delegation: delegationObject,
-  activity: activityObject,
 };
 
 // Every object view of the user, read in one snapshot so the library never mixes states from different moments.
@@ -31,7 +29,6 @@ export function readLibrary(pool: Pool, userId: string, context: ObjectContext):
       goal: await objects.goal.read(db, userId, context),
       review: await objects.review.read(db, userId, context),
       delegation: await objects.delegation.read(db, userId, context),
-      activity: await objects.activity.read(db, userId, context),
     };
   });
 }

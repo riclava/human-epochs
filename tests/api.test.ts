@@ -11,16 +11,13 @@ import { requestPublicModel } from '../src/models/public-model-request.js'
 import { createModelCredentialCipher } from '../src/storage/model-credential.js'
 import { migrate } from '../src/storage/migrate.js'
 import { seed } from '../src/storage/seed.js'
-import { ActivityViewSchema } from '../src/contracts/activity.js'
 import { agentSettingsViewSchema, defaultAgentSettings, deepSeekOutputLimit, type SaveAgentSettingsRequest } from '../src/contracts/agent-settings.js'
 import { conversationContentText, type ConversationMaterialSelection, type ConversationMaterialOption, type ConversationSnapshot, type ConversationTurn } from '../src/contracts/conversation.js'
 import { readServerEvents } from '../src/contracts/event-stream.js'
 import type { User } from '../src/contracts/session.js'
-import { createTestActivity, createTestUser, removeTestActivity, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { conversationCitations, modelChunk, readConversationTurn } from './fixtures/conversation-stream.js'
-import { memoirCourse, publishedDiscussions } from '../src/courses/catalog.js'
-import { inTransaction } from '../src/storage/transaction.js'
-import { createActivity } from '../src/objects/activities/activities.js'
+import { publishedDiscussions } from '../src/courses/catalog.js'
 import type { MaterialPrompt, ModelMessage, ModelClient } from '../src/runtime/model.js'
 import { sendObjectCommand } from './fixtures/objects.js'
 
@@ -84,7 +81,7 @@ test('AI review schedules from a course and resumes, defers, answers and stops t
     assert.equal(format, 'json')
     const prompt = JSON.parse(messages.at(-1)!.content!) as MaterialPrompt
     if (prompt.question === '我改问月相。') return { kind: 'text', text: JSON.stringify({ otherTopic: '月相是月球受光部分的视形状。' }) }
-    assert.equal(prompt.offerReview, prompt.question.startsWith('继续聊') ? undefined : true)
+    assert.equal(prompt.offerReview, true)
     if (prompt.review) {
       assert.deepEqual(prompt.review, { question: firstQuestion, answer })
       assert.equal(prompt.question, answer)
@@ -116,7 +113,10 @@ test('AI review schedules from a course and resumes, defers, answers and stops t
     return readConversationTurn(response.payload, String(response.headers['content-type']))
   }
 
-  assert.equal((await snapshot()).starter?.discussionVersion, discussion.discussionVersion)
+  const blank = await snapshot()
+  assert.equal(blank.mode, 'model')
+  assert.deepEqual(blank.turns, [])
+  assert.equal('starter' in blank, false)
   assert.equal((await send(`聊聊《${discussion.title}》`)).status, 'complete')
   assert.equal((await snapshot()).reviewInvitation, undefined)
   advance(48)
@@ -315,25 +315,18 @@ test('only configured administrators can save versioned runtime settings and an 
   ])
 })
 
-test('the model form stores a write-only key bound to its URL and the settings assistant cannot edit credentials', async t => {
+test('the model form stores a write-only key bound to its URL and the retired settings assistant is unavailable', async t => {
   const account = await createTestUser(pool)
   t.after(() => removeTestUser(pool, account.id))
   const owner = await login()
   const user = await login(account.email)
   const connection = { baseUrl: 'https://api.openai.com/v1', modelId: 'team/large' }
-  const changes = { modelId: connection.modelId, maxOutputTokens: 4_096 }
   const calls: { endpoint: string; key: string | null; model: string; limit: number }[] = []
-  let advice: { reply: string; changes: object } = { reply: '可以调整模型 ID 和输出上限。', changes }
   const fetchImpl: typeof fetch = async (url, options) => {
     const body = JSON.parse(String(options?.body))
     assert.equal(options?.redirect, 'error')
     calls.push({ endpoint: String(url), key: new Headers(options?.headers).get('Authorization'), model: body.model,
       limit: body.max_completion_tokens ?? body.max_tokens })
-    if (body.response_format) {
-      assert.ok(!String(options?.body).includes('test-key'))
-      assert.equal(body.tools, undefined)
-      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(advice) } }] })
-    }
     assert.equal(body.stream, true)
     return new Response(modelChunk('按步骤练习。', 'stop') + 'data: [DONE]\n\n', {
       headers: { 'Content-Type': 'text/event-stream' },
@@ -349,19 +342,10 @@ test('the model form stores a write-only key bound to its URL and the settings a
 
   const url = '/api/agent-settings'
   const read = async () => agentSettingsViewSchema.parse((await server.inject({ url, headers: { cookie: owner } })).json())
-  const ask = (cookie: string) => server.inject({ method: 'POST', url: url + '/assistant', headers: { cookie },
-    payload: { history: [{ role: 'user', content: '帮我切换到另一个连接。' }] } })
   const initial = await read()
   assert.equal(initial.settings.maxOutputTokens, deepSeekOutputLimit)
   assert.deepEqual(initial.connection, { baseUrl: 'https://api.deepseek.com', modelId: 'deepseek-flash', hasApiKey: true })
-  assert.equal((await ask(user)).statusCode, 403)
-  const result = await ask(owner)
-  assert.equal(result.statusCode, 200)
-  assert.deepEqual(result.json(), advice)
-  assert.deepEqual(await read(), initial)
-  advice = { ...advice, changes: { apiKey: 'injected-key', baseUrl: 'https://elsewhere.example.test' } }
-  assert.equal((await ask(owner)).statusCode, 502)
-  assert.deepEqual(await read(), initial)
+  assert.equal((await server.inject({ method: 'POST', url: url + '/assistant', headers: { cookie: owner }, payload: {} })).statusCode, 404)
 
   const save = (command: SaveAgentSettingsRequest, cookie = owner) => server.inject({ method: 'PUT', url, headers: { cookie }, payload: command })
   const command = { expectedRevision: initial.revision, settings: { ...initial.settings, maxOutputTokens: 4_096 }, connection }
@@ -387,52 +371,9 @@ test('the model form stores a write-only key bound to its URL and the settings a
   assert.equal((await save({ ...command, expectedRevision: 1, connection: { ...connection, modelId: 'team/small' } })).statusCode, 200)
   assert.equal((await sendConversation(server, user, randomUUID(), '接下来应该做什么？')).statusCode, 200)
   assert.deepEqual(calls, [
-    { endpoint: 'https://api.deepseek.com/chat/completions', key: 'Bearer default-test-key', model: 'deepseek-flash', limit: 2_048 },
-    { endpoint: 'https://api.deepseek.com/chat/completions', key: 'Bearer default-test-key', model: 'deepseek-flash', limit: 2_048 },
     { endpoint: 'https://api.deepseek.com/chat/completions', key: 'Bearer default-test-key', model: 'deepseek-flash', limit: deepSeekOutputLimit },
     { endpoint: 'https://api.openai.com/v1/chat/completions', key: 'Bearer alternate-test-key', model: 'team/small', limit: 4_096 },
   ])
-})
-
-async function activity(cookie: string) {
-  const listing = await app.inject({ url: '/api/activities', headers: { cookie } })
-  assert.equal(listing.statusCode, 200)
-  const id = listing.json().activities.find((item: { title: string }) => item.title === memoirCourse.publicContent.title).activityId as string
-  const response = await app.inject({ url: '/api/activities/' + id, headers: { cookie } })
-  assert.equal(response.statusCode, 200)
-  return ActivityViewSchema.parse(response.json())
-}
-
-test('independent sessions restore one database activity after app recreation', async () => {
-  const firstCookie = await login()
-  const secondCookie = await login()
-  assert.notEqual(firstCookie, secondCookie)
-  const first = await activity(firstCookie)
-  assert.deepEqual(await activity(secondCookie), first)
-  await app.close()
-  app = await createApp(pool, null)
-  assert.deepEqual(await activity(firstCookie), first)
-  assert.equal(first.courseVersion, memoirCourse.version)
-  assert.deepEqual(first.allowedActions, ['view', 'requestHint'])
-})
-
-test('hidden content stays server-side and cross-user access is denied', async () => {
-  const alice = await login()
-  const bob = await login('bob@example.test')
-  const first = await activity(alice)
-  assert.notEqual((await activity(bob)).activityId, first.activityId)
-  const path = '/api/activities/' + first.activityId
-  assert.equal((await app.inject({ url: path })).statusCode, 401)
-  assert.equal((await app.inject({ url: path, headers: { cookie: bob } })).statusCode, 404)
-  assert.equal((await app.inject({ url: path + '/hints', headers: { cookie: alice } })).statusCode, 404)
-  assert.deepEqual(first.claimedHints, [])
-  assert.equal(JSON.stringify(first).includes(memoirCourse.privateContent.hints[0]!), false)
-  const escalation = await app.inject({
-    url: path + '?include=unpublishedHints',
-    headers: { cookie: alice },
-  })
-  assert.equal(escalation.statusCode, 200)
-  assert.deepEqual(escalation.json(), first)
 })
 
 test('login verifies credentials; logout and expiry revoke session access', async () => {
@@ -467,8 +408,7 @@ test('login verifies credentials; logout and expiry revoke session access', asyn
 
 test('retired domain routes and table names are unavailable', async () => {
   const cookie = await login()
-  const { activityId } = await activity(cookie)
-  for (const path of ['/api/chat', '/api/activities/' + activityId + '/chat', '/api/memories', '/api/learning-record']) {
+  for (const path of ['/api/chat', '/api/activities', '/api/memories', '/api/learning-record']) {
     assert.equal((await app.inject({ url: path, headers: { cookie } })).statusCode, 404, path)
   }
   const { rows } = await pool.query<{ relation: string | null }>(`
@@ -476,6 +416,7 @@ test('retired domain routes and table names are unavailable', async () => {
     FROM unnest($1::text[]) AS retired(name)
   `, [[
     'chat_turns', 'activity_chat_turns', 'chat_memory_sources', 'curriculum_versions',
+    'activities', 'activity_conversation_turns', 'discussion_activities', 'course_versions',
     'discussion_practices', 'review_command_receipts', 'memory_command_receipts', 'activity_hint_receipts',
     'conversation_command_receipts', 'review_invitation_command_receipts', 'personal_memory_command_receipts',
     'learning_goal_command_receipts', 'delegation_command_receipts',
@@ -483,22 +424,20 @@ test('retired domain routes and table names are unavailable', async () => {
   assert.ok(rows.every(row => row.relation === null))
 })
 
-test('migrations and course seeding can run again without replacing progress', async () => {
+test('migrations and demo seeding can run again without replacing conversation history', async () => {
   const cookie = await login()
-  const initial = await activity(cookie)
-  const received = await app.inject({
-    method: 'POST', url: '/api/activities/commands', headers: { cookie },
-    payload: { operation: 'request_hint', activityId: initial.activityId, expectedRevision: initial.revision, commandId: randomUUID() },
+  const id = randomUUID()
+  const response = await app.inject({
+    method: 'POST', url: '/api/conversation', headers: { cookie },
+    payload: { conversationId: id, requestId: randomUUID(), messageText: '我想看懂日记。' },
   })
-  assert.equal(received.statusCode, 200, received.payload)
-  const original = await activity(cookie)
-  assert.deepEqual(original.claimedHints, memoirCourse.privateContent.hints.slice(0, 1))
+  const turn = await terminalTurn(response)
+  assert.equal(turn.status, 'complete')
   await migrate(pool)
   await seed(pool)
-  assert.deepEqual(await activity(cookie), original)
+  const restored = await app.inject({ url: '/api/conversations/' + id, headers: { cookie } })
+  assert.deepEqual(restored.json().turns, [turn])
   assert.equal((await pool.query('SELECT * FROM users')).rowCount, 2)
-  assert.equal((await pool.query('SELECT id FROM activities')).rowCount, 2)
-  assert.deepEqual((await pool.query('SELECT version FROM course_versions')).rows, [{ version: memoirCourse.version }])
 })
 
 const emptyMemories = { memories: [], candidates: [], suggestionsEnabled: false, suggestionsPending: false }
@@ -529,7 +468,6 @@ test('conversation saves the question before generation, orders follow-ups and i
   const alice = await login()
   const secondDevice = await login()
   const bob = await login('bob@example.test')
-  const exercise = await activity(alice)
   const requestId = randomUUID()
   const question = '我猜作者只亲眼看到一盏灯。'
   let notifyStarted!: () => void
@@ -581,7 +519,6 @@ test('conversation saves the question before generation, orders follow-ups and i
   ])
   // The other app instance uses the same database, as after a process restart.
   assert.deepEqual(await readConversation(app, alice), [turn, await terminalTurn(followup)])
-  assert.deepEqual(await activity(secondDevice), exercise)
 })
 
 test('generation can retry a persisted turn and a late attempt cannot overwrite its answer', async t => {
@@ -687,189 +624,13 @@ test('another session can stop a request, abort its model and read the durable r
   } finally { finish() }
 })
 
-test('activity discussion persists across sessions and shares its hint receipt with the hint endpoint', async t => {
-  const { activityId } = await createTestActivity(pool)
-  t.after(() => removeTestActivity(pool, activityId))
-  const path = '/api/activities/' + activityId
-  const desktop = await login()
-  const phone = await login()
-  const other = await login('bob@example.test')
-  const initial = ActivityViewSchema.parse((await app.inject({ url: path, headers: { cookie: desktop } })).json())
-  const conversation = (cookie: string, payload: { requestId: string; messageText: string; expectedRevision: number }) =>
-    app.inject({ method: 'POST', url: path + '/conversation', headers: { cookie }, payload })
-  const log = (cookie: string) => app.inject({ url: path + '/conversation', headers: { cookie } })
-  const historyBefore = await readConversation(app, desktop)
-  const guess = { requestId: randomUUID(), expectedRevision: initial.revision, messageText: '先不要提示，我猜同伴是另一个目击者。' }
-  const response = await conversation(desktop, guess)
-  assert.equal(response.statusCode, 200)
-  const turn = response.json().turn
-  assert.equal(turn.messageText, guess.messageText)
-  assert.equal(turn.status, 'complete')
-  assert.equal(turn.intent, 'message')
-  assert.ok(turn.replyText)
-  assert.ok(!turn.replyText.includes(memoirCourse.privateContent.hints[0]))
-  assert.deepEqual((await conversation(phone, guess)).json().turn, turn)
-  assert.deepEqual((await log(phone)).json().turns, [turn])
-  assert.deepEqual(await readConversation(app, phone), historyBefore)
-  assert.deepEqual(response.json().activity, initial)
-  assert.equal((await log(other)).statusCode, 404)
-  assert.equal((await conversation(other, guess)).statusCode, 404)
-
-  const help = { ...guess, requestId: randomUUID(), messageText: '请给我一条提示。' }
-  const firstHelp = await conversation(phone, help)
-  assert.equal(firstHelp.statusCode, 200)
-  const { activity: helped, turn: hintTurn } = firstHelp.json()
-  assert.equal(hintTurn.intent, 'hint')
-  assert.ok(hintTurn.replyText.includes(memoirCourse.privateContent.hints[0]))
-  assert.deepEqual(helped.claimedHints, memoirCourse.privateContent.hints)
-  assert.equal(helped.revision, initial.revision + 1)
-  assert.deepEqual((await conversation(desktop, help)).json(), firstHelp.json())
-  const hintCommand = { operation: 'request_hint', activityId, expectedRevision: initial.revision, commandId: help.requestId }
-  const hint = (cookie: string, payload: typeof hintCommand) => app.inject({
-    method: 'POST', url: '/api/activities/commands', headers: { cookie }, payload,
-  })
-  const replay = await hint(desktop, hintCommand)
-  assert.equal(replay.statusCode, 200)
-  assert.equal(replay.json().result.hintText, memoirCourse.privateContent.hints[0], 'the message and the command share one receipt')
-  assert.deepEqual(ActivityViewSchema.parse((await app.inject({ url: path, headers: { cookie: desktop } })).json()), helped)
-  assert.deepEqual((await log(desktop)).json().turns, [turn, hintTurn])
-  assert.equal((await hint(other, hintCommand)).statusCode, 404)
-  assert.equal((await hint(desktop, { ...hintCommand, expectedRevision: helped.revision })).json().reason, 'reused')
-  assert.equal((await hint(desktop, { ...hintCommand, commandId: randomUUID(), expectedRevision: helped.revision })).json().reason, 'exhausted')
-
-})
-
-// Hold the activity until both HTTP requests reach PostgreSQL, then let them contend for the row.
-async function raceActivityRequests<T>(activityId: string, start: () => Promise<T>): Promise<T> {
-  const gate = await pool.connect()
-  let responses: Promise<T> | undefined
-  try {
-    await gate.query('BEGIN')
-    await gate.query('SELECT id FROM activities WHERE id = $1 FOR UPDATE', [activityId])
-    responses = start()
-    const deadline = Date.now() + 5_000
-    for (;;) {
-      const waiting = await pool.query<{ count: number }>(`
-        SELECT count(*)::int AS count FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'
-      `)
-      if (waiting.rows[0].count === 2) break
-      assert.ok(Date.now() < deadline, 'both requests must be waiting on the locked activity')
-      await new Promise(resolve => setTimeout(resolve, 10))
-    }
-  } finally {
-    await gate.query('ROLLBACK')
-    gate.release()
-    await responses
-  }
-  return responses
-}
-
-test('concurrent retries of the same hint publish it once at one revision', async t => {
-  const { activityId } = await createTestActivity(pool)
-  t.after(() => removeTestActivity(pool, activityId))
-  const [phone, desktop] = await Promise.all([login(), login()])
-  const path = '/api/activities/' + activityId
-  const initial = ActivityViewSchema.parse((await app.inject({ url: path, headers: { cookie: phone } })).json())
-  const payload = { operation: 'request_hint', activityId, commandId: randomUUID(), expectedRevision: initial.revision }
-  const [first, second] = await raceActivityRequests(activityId, () => Promise.all([phone, desktop].map(cookie =>
-    app.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie }, payload }))))
-  assert.equal(first.statusCode, 200)
-  assert.equal(second.statusCode, 200)
-  assert.deepEqual(second.json(), first.json())
-  const current = ActivityViewSchema.parse((await app.inject({ url: path, headers: { cookie: desktop } })).json())
-  assert.equal(current.revision, initial.revision + 1)
-  assert.deepEqual(current.claimedHints, [first.json().result.hintText])
-  assert.deepEqual(current.claimedHints, memoirCourse.privateContent.hints)
-  const receipts = await pool.query('SELECT command_id FROM command_receipts WHERE object_type = $1 AND object_id = $2', ['activity', activityId])
-  assert.deepEqual(receipts.rows, [{ command_id: payload.commandId }])
-})
-
-test('two distinct hint requests at the same activity revision release one hint', async t => {
-  const { activityId } = await createTestActivity(pool)
-  t.after(() => removeTestActivity(pool, activityId))
-  const [phone, desktop] = await Promise.all([login(), login()])
-  const path = '/api/activities/' + activityId
-  const initial = ActivityViewSchema.parse((await app.inject({ url: path, headers: { cookie: desktop } })).json())
-  const results = await raceActivityRequests(activityId, () => Promise.all([phone, desktop].map(cookie => app.inject({
-    method: 'POST', url: '/api/activities/commands', headers: { cookie },
-    payload: { operation: 'request_hint', activityId, commandId: randomUUID(), expectedRevision: initial.revision },
-  }))))
-  assert.deepEqual(results.map(response => response.statusCode).sort(), [200, 409])
-  const current = ActivityViewSchema.parse((await app.inject({ url: path, headers: { cookie: phone } })).json())
-  assert.deepEqual(results.map(response => response.json().reason ?? null).sort(), ['conflict', null])
-  assert.equal(current.revision, initial.revision + 1)
-  assert.deepEqual(current.claimedHints, memoirCourse.privateContent.hints)
-  const receipts = await pool.query('SELECT command_id FROM command_receipts WHERE object_type = $1 AND object_id = $2', ['activity', activityId])
-  assert.equal(receipts.rowCount, 1)
-})
-
-test('activity follow-ups stay isolated and distinguish requested hints from quoted or declined help', async t => {
-  const first = await createTestActivity(pool)
-  const separate = await createTestActivity(pool)
-  t.after(async () => {
-    await removeTestActivity(pool, first.activityId)
-    await removeTestActivity(pool, separate.activityId)
-  })
-  const desktop = await login()
-  const phone = await login()
-  const send = (target: typeof first, cookie: string, text: string) => app.inject({
-    method: 'POST', url: '/api/activities/' + target.activityId + '/conversation', headers: { cookie },
-    payload: { requestId: randomUUID(), expectedRevision: 1, messageText: text },
-  })
-  const guess = '不要提示，我猜作者只看到了石阶上的灯。'
-  assert.equal((await send(first, desktop, guess)).json().turn.intent, 'message')
-  assert.equal((await send(separate, desktop, '我在另一道练习有不同想法。')).statusCode, 200)
-  const recall = (await send(first, phone, '我刚才说了什么？')).json()
-  assert.equal(recall.turn.replyText, '你在这项活动的上一条消息里写道：“' + guess + '”')
-  assert.equal((await send(first, phone, '摘录是什么意思？')).json().turn.replyText, memoirCourse.publicContent.clarifications[0].text)
-  const followup = (await send(first, desktop, '同伴说的是哪一处？')).json()
-  assert.match(followup.turn.replyText, /给我一条提示/u)
-  assert.ok(!followup.turn.replyText.includes(memoirCourse.privateContent.hints[0]!))
-  const quoted = (await send(first, desktop, '如果我说“请给我一条提示”，会发生什么？')).json()
-  assert.equal(quoted.turn.intent, 'message')
-  assert.deepEqual(quoted.activity.claimedHints, [])
-  const help = (await send(first, phone, '能给我点线索吗？')).json()
-  assert.equal(help.turn.intent, 'hint')
-  assert.equal(help.turn.replyText, memoirCourse.privateContent.hints[0])
-})
-
-test('activity conversation recovers a received request after hint publication fails and a different device retries', async t => {
-  const { activityId } = await createTestActivity(pool)
-  t.after(() => removeTestActivity(pool, activityId))
-  const phone = await login()
-  const desktop = await login()
-  const path = '/api/activities/' + activityId + '/conversation'
-  const command = { expectedRevision: 1, requestId: randomUUID(), messageText: '领取提示' }
-  const post = (cookie: string, payload = command) => app.inject({ method: 'POST', url: path, headers: { cookie }, payload })
-  await pool.query("ALTER TABLE activity_conversation_turns ADD CONSTRAINT test_stop_reply CHECK (status = 'pending') NOT VALID")
-  try {
-    assert.equal((await post(phone)).statusCode, 500)
-    const saved = await app.inject({ url: path, headers: { cookie: desktop } })
-    assert.equal(saved.statusCode, 200)
-    const snapshot = saved.json()
-    assert.deepEqual(snapshot.turns, [{ ...command, intent: 'hint', status: 'pending', replyText: null }])
-    assert.deepEqual(snapshot.activity.claimedHints, [])
-    assert.equal(snapshot.activity.revision, 1)
-    assert.equal((await post(desktop, { ...command, requestId: randomUUID(), messageText: '下一条消息' })).statusCode, 409)
-  } finally {
-    await pool.query('ALTER TABLE activity_conversation_turns DROP CONSTRAINT test_stop_reply')
-  }
-  const recovered = await post(desktop)
-  assert.equal(recovered.statusCode, 200)
-  const result = recovered.json()
-  assert.equal(result.turn.status, 'complete')
-  assert.deepEqual(result.activity.claimedHints, [memoirCourse.privateContent.hints[0]])
-  assert.equal(result.activity.revision, 2)
-  assert.deepEqual((await post(phone)).json(), result)
-})
-
-test('published material supports cited follow-ups and one shared activity across devices', async t => {
+test('published material supports cited follow-ups across devices', async t => {
   const user = await createTestUser(pool)
   t.after(() => removeTestUser(pool, user.id))
   const desktop = await login(user.email)
   const phone = await login(user.email)
   const other = await login('bob@example.test')
+  const otherBefore = await readConversation(app, other)
   const server = createApp(pool, null)
   t.after(() => server.close())
   const list = await server.inject({ url: '/api/conversation/materials', headers: { cookie: desktop } })
@@ -880,10 +641,6 @@ test('published material supports cited follow-ups and one shared activity acros
   assert.deepEqual(Object.keys(source).sort(), ['discussionVersion', 'question', 'sources', 'supplements', 'title'])
   const send = (cookie: string, requestId: string, text: string, materialSelection: ConversationMaterialSelection) =>
     server.inject({ method: 'POST', url: '/api/conversation', headers: { cookie }, payload: { conversationId, requestId, messageText: text, materialSelection } })
-  const start = (cookie: string, id: string) =>
-    server.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie },
-      payload: { operation: 'start', commandId: randomUUID(), requestId: id } })
-
   const first = await terminalTurn(await send(desktop, randomUUID(), source.question, { discussionVersion: source.discussionVersion }))
   assert.equal(first.status, 'complete')
   assert.deepEqual(first.materialContext?.sources, source.sources.map(({ id, label, text }) =>
@@ -903,27 +660,8 @@ test('published material supports cited follow-ups and one shared activity acros
       assert.ok(turn.materialContext?.sources.some(item => item.id === citation.sourceId && item.preview.includes(citation.quote)))
     }
   }
-  assert.equal((await pool.query('SELECT 1 FROM activities WHERE user_id = $1', [user.id])).rowCount, 0)
-
-  assert.equal((await start(other, last.requestId)).statusCode, 404)
-  const [a, b] = await Promise.all([start(phone, last.requestId), start(desktop, last.requestId)])
-  assert.equal(a.statusCode, 200, a.payload)
-  assert.deepEqual(b.json(), a.json())
-  const { activityId } = a.json().result
-  assert.deepEqual((await pool.query('SELECT id FROM activities WHERE user_id = $1', [user.id])).rows, [{ id: activityId }])
-  const path = '/api/activities/' + activityId
-  const current = ActivityViewSchema.parse((await server.inject({ url: path, headers: { cookie: desktop } })).json())
-  assert.equal(current.courseVersion, memoirCourse.version)
-  assert.equal(current.title, memoirCourse.publicContent.title)
-  assert.deepEqual(current.clarifications, memoirCourse.publicContent.clarifications)
-  const history = await server.inject({ url: path + '/conversation', headers: { cookie: phone } })
-  assert.equal(history.statusCode, 200)
-  assert.deepEqual(history.json().origin.turns.map((turn: ConversationTurn) => turn.requestId), [first.requestId, last.requestId])
-
-  assert.deepEqual(history.json().activity, current)
-  assert.deepEqual(history.json().turns, [])
   assert.deepEqual(await readConversation(server, phone), [first, last])
-  assert.deepEqual(current.allowedActions, ['view', 'requestHint'])
+  assert.deepEqual(await readConversation(server, other), otherBefore)
 })
 
 test('a user can ask about their own source without a course and an invented citation never reaches the reply', async t => {
@@ -956,10 +694,6 @@ test('a user can ask about their own source without a course and an invented cit
   assert.ok(conversationCitations(turn.replyBlocks).some(c => c.label === excerpt.label && c.quote.trim() && excerpt.text.includes(c.quote)))
   assert.ok(!response.payload.includes(fabricated))
   assert.deepEqual((await readConversation(server, cookie)).at(-1), turn)
-  assert.equal((await pool.query('SELECT 1 FROM activities WHERE user_id = $1', [user.id])).rowCount, 0)
-  const cannotStart = await server.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie },
-    payload: { operation: 'start', commandId: randomUUID(), requestId: turn.requestId } })
-  assert.ok(cannotStart.statusCode >= 400 && cannotStart.statusCode < 500)
 })
 
 test('a long discussion reads selected evidence across model calls and publishes one reply', async t => {
@@ -1059,39 +793,6 @@ test('a long discussion reads selected evidence across model calls and publishes
   assert.deepEqual((await readConversation(server, phone)).filter(item => item.requestId === requestId), [turn])
   assert.deepEqual(await terminalTurn(await sendConversation(server, phone, requestId, question)), turn)
   assert.equal(calls, 3)
-})
-
-test('conversation uses user-provided excerpts and does not attach private activity material', async t => {
-  const user = await createTestUser(pool)
-  t.after(() => removeTestUser(pool, user.id))
-  const cookie = await login(user.email)
-  const created = await inTransaction(pool, db => createActivity(db, user.id, memoirCourse.version))
-  assert.ok(created)
-  const details = await app.inject({ url: '/api/activities/' + created.activityId, headers: { cookie } })
-  const activity = ActivityViewSchema.parse(details.json())
-  const quote = activity.materials[0].text
-  const hint = memoirCourse.privateContent.hints[0]
-  const server = createApp(pool, async ({ format, messages }) => {
-    assert.ok(!JSON.stringify(messages).includes(hint))
-    if (format === 'text') {
-      assert.ok(!JSON.stringify(messages).includes(quote))
-      return { kind: 'text', text: '可以查找你感兴趣的资料。' }
-    }
-    const prompt: MaterialPrompt = JSON.parse(messages[0].content!)
-    assert.deepEqual(prompt.sources.map(source => source.text), [quote])
-    return { kind: 'text', text: JSON.stringify({
-      blocks: [{ kind: 'excerpt', source: { sourceId: prompt.sources[0].id, quote } }],
-    }) }
-  })
-  t.after(() => server.close())
-
-  assert.equal((await terminalTurn(await sendConversation(server, cookie, randomUUID(), '怎么读回忆录？'))).status, 'complete')
-  const reply = await terminalTurn(await server.inject({
-    method: 'POST', url: '/api/conversation', headers: { cookie },
-    payload: { conversationId, requestId: randomUUID(), messageText: '这段记录说了什么？', materialSelection: { excerpt: { label: '阅读笔记', text: quote } } },
-  }))
-  assert.equal(reply.explanationSource, 'model')
-  assert.equal(conversationCitations(reply.replyBlocks)[0].quote, quote)
 })
 
 test('memory authorization also fences inherited history, buffered output and replay across devices', { timeout: 10_000 }, async t => {

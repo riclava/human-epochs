@@ -48,16 +48,17 @@ export function createPushReminders(pool: Pool, settings: PushSettings | null) {
 export async function processNextPushReminder(pool: Pool, settings: PushSettings, now: () => Date, signal?: AbortSignal) {
   const claimed = await inTransaction(pool, async db => {
     const { rows: users } = await db.query<{ userId: string }>(`
-      SELECT DISTINCT r.user_id AS "userId" FROM review_invitations r
+      SELECT r.user_id AS "userId" FROM review_invitations r
       JOIN users u ON u.id = r.user_id AND u.review_reminders_enabled
-      WHERE r.notified_at IS NULL AND r.question_request_id IS NULL AND NOT r.cancelled AND r.due_at <= $1
+      WHERE r.scheduled AND r.notified_at IS NULL AND r.question_request_id IS NULL AND NOT r.cancelled AND r.due_at <= $1
         AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = r.user_id)
+      GROUP BY r.user_id ORDER BY min(r.due_at), r.user_id
       LIMIT 20
     `, [now()]);
     for (const { userId } of users) {
       await db.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
-      // The same invitation the conversation would show, so a stopped topic or a removed source is never announced.
-      const invitation = await readDueReviewInvitation(db, userId, now());
+      // Skip the topics already announced. A stopped topic or one whose source was removed is never sent.
+      const invitation = await readDueReviewInvitation(db, userId, now(), { unnotifiedOnly: true });
       if (!invitation) continue;
       const marked = await db.query(`
         UPDATE review_invitations SET notified_at = clock_timestamp() WHERE user_id = $1 AND id = $2 AND notified_at IS NULL

@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import type { Pool } from 'pg'
 import { agentSettingsViewSchema } from '../../src/contracts/agent-settings'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 import { modelChunk, testModelBaseUrl } from '../fixtures/conversation-stream'
 
 const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
@@ -46,11 +46,12 @@ test('对话里接受代办授权后，Agent 直接更新目标进展，可以�
     expect((await admin.put('/api/agent-settings', { data: { expectedRevision: revision, settings, connection: {
       baseUrl: testModelBaseUrl, modelId: 'test-delegation', apiKey: 'fixture-key' } } })).ok()).toBe(true)
 
-    // A goal waits on Today; starting it opens a conversation under that goal.
+    // Starting a goal from Today opens a conversation under that goal.
     await page.goto('/')
     await page.getByLabel('邮箱', { exact: true }).fill(user.email)
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByRole('button', { name: '进入对话' }).click()
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '今天' }).click()
     await page.getByRole('button', { name: '开始学：看懂天气图' }).click()
     await page.getByRole('textbox', { name: '对话消息' }).fill('以后进展你直接帮我更新就行，不用每次问我。')
     await page.getByRole('button', { name: '发送消息' }).click()
@@ -81,14 +82,20 @@ test('对话里接受代办授权后，Agent 直接更新目标进展，可以�
     await grants.getByRole('button', { name: '撤销授权：更新目标进展' }).click()
     await expect(grants.getByRole('listitem')).toContainText('已撤销')
 
-    // A grant added by hand: mail reminders go to the confirmed address.
-    const form = page.getByRole('region', { name: '添加授权' })
-    await form.getByLabel('允许 Agent 直接去做').selectOption({ label: '复习到期时发邮件提醒' })
-    await expect(form).toContainText(`提醒发到 ${user.email}`)
+    // Review rescheduling can still be granted by hand.
+    const addGrant = grants.getByRole('button', { name: '添加授权' })
+    await addGrant.click()
+    const form = page.getByRole('dialog', { name: '添加授权' })
+    const actions = form.getByLabel('允许 Agent 直接去做')
+    await expect(actions.getByRole('option')).toHaveText(['更新目标进展', '保存记忆提议', '调整复习时间'])
+    await actions.selectOption({ label: '调整复习时间' })
+    await expect(form).toContainText('Agent 直接改期')
     await form.getByLabel(/^最多次数/u).fill('3')
     await form.getByRole('button', { name: '授权' }).click()
-    await expect(form.getByRole('status')).toHaveText('已授权：复习到期时发邮件提醒。')
-    await expect(grants.getByRole('listitem').filter({ hasText: '复习到期时发邮件提醒' })).toContainText('已用 0 / 3 次')
+    await expect(form).toBeHidden()
+    await expect(addGrant).toBeFocused()
+    await expect(page.getByRole('status').filter({ hasText: '已授权：调整复习时间。' })).toBeAttached()
+    await expect(grants.getByRole('listitem').filter({ hasText: '调整复习时间' })).toContainText('已用 0 / 3 次')
 
     // On a phone the page fits the screen.
     await page.setViewportSize({ width: 375, height: 760 })

@@ -4,7 +4,7 @@ import { materialTextLimit } from "../../contracts/conversation.js";
 import { materialCommandSchema, type MaterialItem, type MaterialLibrary } from "../../contracts/material.js";
 import { fingerprintOf, materialSourceId } from "../../app/conversation/materials.js";
 import { createRateLimit } from "../../app/rate-limit.js";
-import { retireReplies } from "../conversations/conversations.js";
+import { retireReplies, retireReviewTurns } from "../conversations/conversations.js";
 import type { ObjectDefinition } from "../definition.js";
 import { checkWebAddress, fetchWebPage, WebPageError } from "./web-page-fetch.js";
 import { pageText } from "./web-page-text.js";
@@ -51,7 +51,11 @@ async function deleteMaterial(db: PoolClient, userId: string, materialId: string
       FROM jsonb_array_elements(t.material_context->'sources') WITH ORDINALITY AS s(source, position)
     )) WHERE user_id = $1 AND ${readsMaterial}
   `, params);
-  await db.query(`DELETE FROM review_invitations WHERE user_id = $1 AND proposal->'source'->>'id' = $2`, params);
+  const { rows: invitations } = await db.query<{ id: string }>(`
+    DELETE FROM review_invitations WHERE user_id = $1
+      AND (proposal->'source'->>'id' = $2 OR origin_request_id = ANY($3::uuid[])) RETURNING id
+  `, [...params, readers.map(row => row.requestId)]);
+  await retireReviewTurns(db, userId, invitations.map(row => row.id));
   await db.query(`
     UPDATE materials SET text = NULL, fingerprint = NULL, label = '', length = 0, source_url = NULL, fetched_at = NULL,
       deleted_at = clock_timestamp()

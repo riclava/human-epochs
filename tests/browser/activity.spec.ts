@@ -2,16 +2,12 @@ import { expect, test as base, type Page, type Response } from '@playwright/test
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { resolve } from 'node:path'
 import type { Pool } from 'pg'
 import { conversationContentText, type ConversationSnapshot, type UserConversationTurn } from '../../src/contracts/conversation'
 import { agentSettingsViewSchema } from '../../src/contracts/agent-settings'
-import { ActivityViewSchema } from '../../src/contracts/activity'
-import { memoirCourse, publishedDiscussions } from '../../src/courses/catalog'
+import { publishedDiscussions } from '../../src/courses/catalog'
 import { createPool } from '../../src/storage/database'
-import { inTransaction } from '../../src/storage/transaction'
-import { createActivity } from '../../src/objects/activities/activities'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 import { makeDocx, makePdf } from '../fixtures/documents'
 import { conversationCitations, modelChunk, readConversationTurn, testModelBaseUrl } from '../fixtures/conversation-stream'
 
@@ -44,8 +40,7 @@ async function signIn(page: Page, email: string, path = '/') {
   await page.getByLabel('邮箱', { exact: true }).fill(email)
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '进入对话' }).click()
-  // Signing in opens Today when something waits there, and otherwise the latest conversation or a new one.
-  if (path === '/') await page.waitForURL(/#\/(?:c\/[0-9a-f-]{36}|today)$/u)
+  if (path === '/') await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
   await expect(page.getByRole('main')).toBeVisible()
   if (!page.url().endsWith('#/today')) await expect(send(page)).toBeEnabled()
 }
@@ -80,8 +75,7 @@ async function expectTextWorkspace(page: Page) {
   await expect(composer(page)).toBeInViewport()
   await expect(main.getByRole('combobox')).toHaveCount(0)
   await expect(main.getByRole('spinbutton')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /领取提示|开始练习|补充材料/ })).toHaveCount(0)
-  await expect(page.locator('a[href*="#/activities/"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /查看提示|补充材料/ })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
@@ -160,44 +154,6 @@ test('运行设置仅管理员可访问，桌面与窄屏均可修改', async ({
   await expect(composer(page)).toBeVisible()
 })
 
-test('AI 设置助手支持追问，建议先填入表单再由管理员保存', async ({ page }) => {
-  const conversations: { history: { role: string; content: string }[] }[] = []
-  await page.route('**/api/agent-settings', async route => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    const snapshot = await response.json()
-    await route.fulfill({ response, json: { ...snapshot, onlineModelAvailable: true } })
-  })
-  await page.route('**/api/agent-settings/assistant', async route => {
-    conversations.push(route.request().postDataJSON())
-    await route.fulfill({ json: { reply: '可以把单次模型超时调到 30 秒。', changes: { modelTimeoutSeconds: 30 } } })
-  })
-  await signIn(page, 'alice@example.test')
-  await accountMenu(page).click()
-  await page.getByRole('link', { name: '运行设置' }).click()
-  const settings = page.getByRole('main', { name: '运行设置' })
-  await settings.getByText('AI 设置助手', { exact: true }).click()
-  const question = settings.getByRole('textbox', { name: '设置问题' })
-  const sendQuestion = settings.getByRole('button', { name: '发送问题' })
-  const timeout = settings.getByRole('spinbutton', { name: '单次模型超时' })
-  await question.fill('能缩短等待时间吗？')
-  await sendQuestion.click()
-  const advice = settings.getByRole('log', { name: '设置对话' })
-  await expect(advice).toContainText('单次模型超时 45 → 30 秒')
-  await expect(timeout).toHaveValue('45')
-  await question.fill('这个值怎么应用？')
-  await sendQuestion.click()
-  await expect(advice.getByRole('button', { name: '填入表单' })).toHaveCount(2)
-  expect(conversations[1].history.map(item => item.role)).toEqual(['user', 'assistant', 'user'])
-  expect(JSON.parse(conversations[1].history[1].content).changes).toEqual({ modelTimeoutSeconds: 30 })
-  await advice.getByRole('button', { name: '填入表单' }).last().click()
-  await expect(timeout).toHaveValue('30')
-  expect((await (await page.request.get('/api/agent-settings')).json()).settings.modelTimeoutSeconds).toBe(45)
-  await settings.getByRole('button', { name: '保存设置' }).click()
-  await expect(settings.getByRole('status')).toHaveText('设置已保存。')
-  expect((await (await page.request.get('/api/agent-settings')).json()).settings.modelTimeoutSeconds).toBe(30)
-})
-
 test('模型连接直接配置 Base URL 和 API Key，重新打开时密钥字段为空', async ({ page, phone }) => {
   const pool = createPool()
   try {
@@ -272,7 +228,7 @@ test('桌面与窄屏手机通过同一个文字输入框接续对话', async ({
   await today.press('Escape')
   await expect(toggle).toBeFocused()
   await toggle.press('Enter')
-  await phone.getByRole('link', { name: 'Human Epochs 对话' }).press('Enter')
+  await phone.getByRole('dialog', { name: '工作区导航' }).getByRole('link', { name: 'Human Epochs 对话' }).press('Enter')
   await expect(phone.getByRole('main')).toBeFocused()
 
   const followUp = await sendText(phone, '我想写一首送给朋友的短诗。')
@@ -351,35 +307,13 @@ test('同浏览器退出及更换账号后隔离对话，另一台设备仍能�
   await expect(otherTab.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
   expect((await otherTab.request.get('/api/conversations')).status()).toBe(401)
   await signIn(page, 'bob@example.test')
-  await expect(otherTab.getByText('Bob', { exact: true })).toBeVisible()
+  await expect(otherTab.getByRole('button', { name: '账号菜单：Bob' })).toBeVisible()
   await expect(send(otherTab)).toBeEnabled()
   for (const tab of [page, otherTab]) {
     await expect(log(tab)).not.toContainText(turn.messageText)
   }
   await phone.reload()
   await expect(log(phone)).toContainText(turn.messageText)
-})
-
-test('两端可以读取同一项活动的已领提示', async ({ page, phone, user }) => {
-  const created = await inTransaction(user.pool, db => createActivity(db, user.id, memoirCourse.version))
-  if (!created) throw new Error('Expected a published activity')
-  const path = '/api/activities/' + created.activityId
-  await signIn(page, user.email)
-  const activity = ActivityViewSchema.parse(await (await page.request.get(path)).json())
-  const result = await page.request.post('/api/activities/commands', {
-    data: { operation: 'request_hint', activityId: activity.activityId, expectedRevision: activity.revision, commandId: randomUUID() },
-  })
-  expect(result.status()).toBe(200)
-  await signIn(phone, user.email)
-  const observed = ActivityViewSchema.parse(await (await phone.request.get(path)).json())
-  expect(observed.claimedHints).toEqual([(await result.json()).result.hintText])
-  expect(observed.claimedHints).toEqual(memoirCourse.privateContent.hints)
-
-  expect((await page.request.get('/@fs/' + resolve('src/courses/catalog.ts'))).status()).toBe(403)
-  await signOut(page)
-  await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
-  await signIn(page, 'bob@example.test')
-  expect((await page.request.get(path)).status()).toBe(404)
 })
 
 test('旧材料对话保留引用，重新进入后仍可用文字继续讨论', async ({ page, phone, user }) => {
@@ -434,19 +368,15 @@ test('到期复习邀请出现在原对话，窄屏键盘可以接受并跨端�
     } } })).ok()).toBe(true)
 
     await signIn(page, user.email)
-    await page.getByRole('button', { name: '聊聊《' + discussion.title + '》' }).click()
+    const turn = await sendText(page, `《${discussion.title}》里哪一句是转述？`)
+    expect(turn.materialContext?.discussionVersion).toBe(discussion.discussionVersion)
     await expect(log(page)).toContainText('作者转述了姨母的说法。')
     await expect(page.getByRole('region', { name: '复习邀请' })).toHaveCount(0)
     const due = await user.pool.query('UPDATE review_invitations SET due_at = clock_timestamp() WHERE user_id = $1', [user.id])
     expect(due.rowCount).toBe(1)
 
     await signIn(phone, user.email)
-    // A due review brings the phone to Today, which leads back to the conversation the review came from.
-    await expect(phone).toHaveURL(/#\/today$/u)
-    const today = phone.getByRole('region', { name: '复习到期' })
-    await expect(today).toContainText('亲历和转述')
-    await today.getByRole('link', { name: '开始复习' }).click()
-    await expect(send(phone)).toBeEnabled()
+    await expect(phone).toHaveURL(page.url())
     const invite = phone.getByRole('region', { name: '复习邀请' })
     await expect(invite).toContainText('亲历和转述')
     await expect(invite).toContainText(source.label)
@@ -466,6 +396,89 @@ test('到期复习邀请出现在原对话，窄屏键盘可以接受并跨端�
     await expect(log(page)).toContainText('你区分了转述和亲历。')
     await phone.reload()
     await expect(log(phone)).toContainText('你区分了转述和亲历。')
+  } finally {
+    provider.close()
+    provider.closeAllConnections()
+    await admin.dispose()
+    if (previous) await user.pool.query('UPDATE agent_settings SET revision = $1, settings = $2, connection = $3', [previous.revision, previous.settings, previous.connection])
+    else await user.pool.query('DELETE FROM agent_settings')
+  }
+})
+
+test('自带材料可在原对话练习，提示、草稿和安排的复习都可继续使用', async ({ page, phone, user, playwright, baseURL }) => {
+  const excerpt = { label: '校准笔记', text: '传感器预热五分钟后，才可以开始校准。' }
+  const topic = '校准条件'
+  const question = '什么时候可以开始校准？'
+  const hint = '留意原文里「才」前面写的条件。'
+  const variant = '传感器开机两分钟后能开始校准吗？'
+  const feedback = '你答出了预热条件。'
+  const draft = '接下来我还想问另一个问题。'
+  const provider = createServer(async (request, response) => {
+    let text = ''
+    for await (const chunk of request) text += chunk
+    const { messages } = JSON.parse(text)
+    const input = JSON.parse(messages.at(-1).content)
+    const sourceId = (input.source ?? input.sources[0]).id
+    const reference = { sourceId, quote: excerpt.text }
+    const variantProposal = { topic, question: variant, answer: '不能，预热要满五分钟。', afterDays: 2, ...reference }
+    const result = input.discussionQuestion ? { ...variantProposal, question, answer: '预热五分钟以后。', hint }
+      : input.review ? { blocks: [{ kind: 'text', text: feedback, citations: [reference] }], reviewAnswered: true,
+        reviewOutcome: { result: 'partial', note: feedback }, review: variantProposal }
+        : { blocks: [{ kind: 'text', text: '原文说明了校准时间。', citations: [reference] }] }
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] }))
+  })
+  const admin = await playwright.request.newContext({ baseURL })
+  const { rows: [previous] } = await user.pool.query('SELECT revision, settings, connection FROM agent_settings')
+  try {
+    const { port, hostname } = new URL(testModelBaseUrl)
+    provider.listen(Number(port), hostname)
+    await once(provider, 'listening')
+    expect((await admin.post('/api/login', { data: { email: 'alice@example.test', password } })).ok()).toBe(true)
+    const path = '/api/agent-settings'
+    const { settings, revision } = agentSettingsViewSchema.parse(await (await admin.get(path)).json())
+    expect((await admin.put(path, { data: { settings, expectedRevision: revision,
+      connection: { baseUrl: testModelBaseUrl, modelId: 'test-practice', apiKey: 'fixture-key' },
+    } })).ok()).toBe(true)
+
+    await signIn(page, user.email)
+    const conversationId = conversationIdOf(page)
+    const sourceReply = await page.request.post('/api/conversation', { data: {
+      conversationId, requestId: randomUUID(), messageText: '解释这份笔记。', materialSelection: { excerpt },
+    } })
+    expect(sourceReply.ok()).toBe(true)
+    await page.reload()
+    await expect(log(page).getByRole('group', { name: '引文' })).toContainText(excerpt.text)
+    await composer(page).fill(draft)
+    await log(page).getByRole('button', { name: '用这份材料练一题' }).press('Enter')
+    await expect(log(page).locator('.conversation-turn[aria-current="location"]')).toBeFocused()
+    await expect(log(page)).toContainText(question)
+    await expect(composer(page)).toHaveValue('')
+
+    await signIn(phone, user.email)
+    await expect(log(phone)).toContainText(question)
+    await expect(log(phone)).not.toContainText(hint)
+    await log(phone).getByRole('button', { name: '查看提示' }).press('Enter')
+    const revealed = log(phone).getByText(hint, { exact: false })
+    await expect(revealed).toBeFocused()
+    await page.reload()
+    await expect(log(page)).toContainText(hint)
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+    await sendText(phone, '预热五分钟后。')
+    await expect(log(phone)).toContainText(feedback)
+    await page.reload()
+    await expect(composer(page)).toHaveValue(draft)
+    await log(phone).getByRole('button', { name: '安排下次复习' }).press('Enter')
+    await expect(log(phone).getByText('已安排下次复习')).toBeVisible()
+    await user.pool.query(`UPDATE review_invitations SET due_at = clock_timestamp() WHERE user_id = $1 AND question_request_id IS NULL`, [user.id])
+
+    await phone.goto('/#/today')
+    const today = phone.getByRole('region', { name: '复习到期' })
+    await today.getByRole('button', { name: `开始复习：${topic}` }).press('Enter')
+    const opened = log(phone).locator('.conversation-turn[aria-current="location"]')
+    await expect(opened).toContainText(variant)
+    await expect(opened).toBeFocused()
   } finally {
     provider.close()
     provider.closeAllConnections()
@@ -639,9 +652,14 @@ test('两端在原消息旁保存、纠正授权并忘记记忆', async ({ page,
 test('两端开启记忆提议，确认后才保存为记忆', async ({ page, phone, user }) => {
   const text = '我想每天读二十分钟《史记》。'
   await signIn(page, user.email)
-  await page.getByRole('button', { name: '记忆设置' }).click()
-  await page.getByLabel('让 Agent 从我的消息中提议记忆').check()
-  await expect(page.getByText('已开启记忆提议。')).toBeVisible()
+  const actions = page.getByRole('button', { name: '这个对话的操作' })
+  await actions.press('Enter')
+  await page.getByRole('button', { name: '记忆设置' }).press('Enter')
+  const memoryDialog = page.getByRole('dialog', { name: '记忆设置' })
+  await memoryDialog.getByLabel('让 Agent 从我的消息中提议记忆').check()
+  await expect(memoryDialog.getByText('已开启记忆提议。')).toBeVisible()
+  await memoryDialog.getByRole('button', { name: '完成' }).click()
+  await expect(actions).toBeFocused()
   const original = await sendText(page, text)
   // The extraction job needs an online model, so the candidate is written the way a finished job writes it.
   await user.pool.query(`
@@ -650,8 +668,9 @@ test('两端开启记忆提议，确认后才保存为记忆', async ({ page, ph
   `, [user.id, randomUUID(), original.requestId])
 
   await signIn(phone, user.email)
-  // The open suggestion brings the phone to Today, which links to the message it came from.
-  await expect(phone).toHaveURL(/#\/today$/u)
+  await expect(log(phone)).toContainText(text)
+  await phone.getByRole('button', { name: '展开导航' }).click()
+  await phone.getByRole('dialog', { name: '工作区导航' }).getByRole('link', { name: '今天' }).click()
   await phone.getByRole('region', { name: '待确认' }).getByRole('link', { name: /记忆提议/u }).click()
   await expect(send(phone)).toBeEnabled()
   const source = (device: Page) => log(device).locator('.user-message').filter({ hasText: text })
@@ -755,7 +774,7 @@ test('关系图在桌面显示图形，在窄屏和放大文字时显示同一�
 test('新建对话、在侧栏切换，手机打开最近的对话', async ({ page, phone, user }) => {
   await signIn(page, user.email)
   const list = (device: Page) => device.getByRole('region', { name: '最近的对话' })
-  await expect(list(page)).toContainText('发出第一条消息后，对话会出现在这里。')
+  await expect(list(page)).toContainText('发出消息后，对话会出现在这里。')
   await sendText(page, '我想学会看星图。')
   const stars = conversationIdOf(page)
   await expect(list(page).getByRole('link', { name: '我想学会看星图。' })).toHaveAttribute('aria-current', 'page')
@@ -763,7 +782,7 @@ test('新建对话、在侧栏切换，手机打开最近的对话', async ({ pa
 
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '新对话' }).click()
   await expect.poll(() => conversationIdOf(page)).not.toBe(stars)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('新对话')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('你想弄懂什么？')
   await expect(log(page).getByRole('listitem')).toHaveCount(0)
   await expect(composer(page)).toHaveValue('')
   await sendText(page, 'Python 怎么读取 CSV？')
@@ -809,7 +828,7 @@ test('在侧栏重命名和删除对话，另一台设备看到已删除', async
   const stars = conversationIdOf(page)
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '新对话' }).click()
   await expect.poll(() => conversationIdOf(page)).not.toBe(stars)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('新对话')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('你想弄懂什么？')
   await sendText(page, 'Python 怎么读取 CSV？')
 
   await list(page).getByRole('link', { name: '我想学会看星图。' }).click()
@@ -844,85 +863,101 @@ test('在侧栏重命名和删除对话，另一台设备看到已删除', async
   await expect(log(phone).getByText('Python 怎么读取 CSV？', { exact: true })).toHaveCount(1)
 })
 
-test('附加原文后提问，接着讨论，结束讨论后回到普通对话', async ({ page, user }) => {
+test('从输入框上传材料后提问，接着讨论，结束讨论后回到普通对话', async ({ page, user }) => {
   await signIn(page, user.email)
   const status = page.locator('.material-status')
-  await page.getByRole('button', { name: '附加原文' }).click()
-  const dialog = page.getByRole('dialog', { name: '附加原文' })
-  await expect(dialog.getByRole('textbox', { name: '原文' })).toBeFocused()
-  await dialog.getByRole('button', { name: '附加' }).click()
-  await expect(dialog.getByRole('alert')).toHaveText('请粘贴原文，或从文件读取。')
-  await dialog.getByLabel('从文件读取（.txt、.md、.pdf、.docx）').setInputFiles({
+  const add = page.getByRole('button', { name: '添加材料' })
+  await composer(page).fill('九点的气温是多少？')
+  await add.press('Enter')
+  const upload = page.getByRole('button', { name: '上传文件' })
+  await expect(upload).toBeFocused()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const picker = page.waitForEvent('filechooser')
+  await upload.press('Enter')
+  await (await picker).setFiles({
     name: '气象笔记.md', mimeType: 'text/markdown', buffer: Buffer.from('九点测得树荫下的气温为二十度。\n十点升到二十二度。'),
   })
-  await expect(dialog.getByRole('textbox', { name: '原文' })).toHaveValue('九点测得树荫下的气温为二十度。\n十点升到二十二度。')
-  await expect(dialog.getByRole('textbox', { name: '名称（可选）' })).toHaveValue('气象笔记')
-  await dialog.getByRole('button', { name: '附加' }).click()
-  await expect(dialog).toBeHidden()
+  await expect(status.getByRole('status')).toHaveText('已添加材料：气象笔记')
   await expect(composer(page)).toBeFocused()
-  await expect(status).toContainText('已附原文：气象笔记（25 字）')
+  await expect(composer(page)).toHaveValue('九点的气温是多少？')
+
+  const renameChip = status.getByRole('button', { name: '重命名材料 气象笔记' })
+  await renameChip.press('Enter')
+  const rename = page.getByRole('region', { name: '重命名材料' })
+  const name = rename.getByRole('textbox', { name: '材料名称' })
+  await expect(name).toBeFocused()
+  await name.fill('未保存的名字')
+  await name.press('Escape')
+  await expect(renameChip).toBeFocused()
+  await renameChip.press('Enter')
+  await expect(name).toHaveValue('气象笔记')
+  await name.fill('气温记录')
+  await rename.getByRole('button', { name: '保存名称' }).click()
+  await expect(composer(page)).toBeFocused()
 
   await page.reload()
-  await expect(status).toContainText('已附原文：气象笔记', { timeout: 10_000 })
+  await expect(status.getByRole('button', { name: '移除材料 气温记录' })).toBeVisible()
   const first = await sendText(page, '九点的气温是多少？')
-  expect(first.materialContext?.sources.map(source => source.label)).toEqual(['气象笔记'])
-  await expect(status).toHaveText(/接着讨论：气象笔记/u)
+  expect(first.materialContext?.sources.map(source => source.label)).toEqual(['气温记录'])
+  await expect(status).toHaveText(/接着讨论：气温记录/u)
   await expect(log(page).getByText('查看当轮材料').first()).toBeVisible()
 
   const second = await sendText(page, '十点呢？')
   expect(second.materialContext?.discussionId).toBe(first.materialContext?.discussionId)
 
   await status.getByRole('button', { name: '结束讨论' }).click()
-  await expect(status).toContainText('下一条消息不再讨论：气象笔记')
+  await expect(status).toContainText('下一条消息不再讨论：气温记录')
   const plain = await sendText(page, '换个话题，怎么认星座？')
   expect(plain.materialContext).toBeUndefined()
   await expect(status).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('附加 PDF 时选择页码范围，Word 读取正文，读不出文字时给出原因', async ({ page, user }) => {
+test('上传 PDF 时选择页码，Word 直接添加，文件错误可以重试', async ({ page, user }) => {
   await signIn(page, user.email)
-  await page.getByRole('button', { name: '附加原文' }).click()
-  const dialog = page.getByRole('dialog', { name: '附加原文' })
-  const file = dialog.getByLabel('从文件读取（.txt、.md、.pdf、.docx）')
-  const text = dialog.getByRole('textbox', { name: '原文' })
-  const name = dialog.getByRole('textbox', { name: '名称（可选）' })
+  const file = page.locator('input[aria-label="上传材料文件"]')
+  const chip = page.locator('.material-status').getByRole('status')
 
-  // Ninety pages of about 6,100 characters each: about 550,000 characters, more than one discussion holds.
+  // Ninety pages of about 6,100 characters each exceed the budget of one discussion.
   const pageText = (n: number) => Array.from({ length: 70 }, (_, line) => `Page ${n} line ${line} ` + 'lorem ipsum '.repeat(6)).join('\n')
   await file.setInputFiles({ name: 'lecture.pdf', mimeType: 'application/pdf', buffer: makePdf(Array.from({ length: 90 }, (_, index) => pageText(index + 1))) })
-  const status = dialog.getByRole('status')
-  await expect(status).toContainText('整份文件 90 页', { timeout: 30_000 })
-  const chosen = Number(/已选第 1–(\d+) 页/u.exec(await status.textContent() ?? '')?.[1])
+  const pdf = page.getByRole('dialog', { name: '选择 PDF 页码' })
+  const range = pdf.getByRole('group', { name: '页码范围（共 90 页）' })
+  await expect(range).toBeVisible({ timeout: 30_000 })
+  await expect(range.getByRole('spinbutton', { name: '起始页' })).toBeFocused()
+  const last = range.getByRole('spinbutton', { name: '结束页' })
+  const chosen = Number(await last.inputValue())
   expect(chosen).toBeGreaterThan(70)
   expect(chosen).toBeLessThan(90)
-  await expect(text).toHaveValue(/^【第 1 页】\nPage 1 line 0 /u)
-  await expect(text).not.toHaveValue(/【第 90 页】/u)
-  await expect(name).toHaveValue(`lecture（第 1–${chosen} 页）`)
-  const range = dialog.getByRole('group', { name: '页码范围（共 90 页）' })
-  await range.getByRole('spinbutton', { name: '从第 页' }).fill(String(chosen))
-  await range.getByRole('spinbutton', { name: '到第 页' }).fill('90')
-  await expect(name).toHaveValue(`lecture（第 ${chosen}–90 页）`)
-  await expect(text).toHaveValue(new RegExp(`^【第 ${chosen} 页】\\nPage ${chosen} line 0 `, 'u'))
+  await range.getByRole('spinbutton', { name: '起始页' }).fill(String(chosen))
+  await last.fill('90')
+  await pdf.getByRole('button', { name: '添加到对话' }).click()
+  await expect(chip).toHaveText(`已添加材料：lecture（第 ${chosen}–90 页）`)
+  const turn = await sendText(page, '这一部分主要讲了什么？')
+  expect(turn.materialContext?.sources[0]?.preview).toMatch(new RegExp(`^【第 ${chosen} 页】\nPage ${chosen} line 0 `, 'u'))
+  await page.getByRole('button', { name: '结束讨论' }).click()
 
   await file.setInputFiles({ name: 'notes.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     buffer: makeDocx(['光反应在类囊体膜上进行。', '暗反应在叶绿体基质中进行。']) })
-  await expect(text).toHaveValue('光反应在类囊体膜上进行。\n\n暗反应在叶绿体基质中进行。')
-  await expect(name).toHaveValue('notes')
-  await expect(dialog.getByRole('group', { name: /页码范围/u })).toHaveCount(0)
+  const notes = page.getByRole('button', { name: '移除材料 notes' })
+  await expect(notes).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await file.setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: makePdf(['']) })
-  await expect(dialog.getByRole('alert')).toContainText('没有可读取的文字，可能是扫描件')
-  await file.setInputFiles({ name: 'old.doc', mimeType: 'application/msword', buffer: Buffer.from('not a docx') })
-  await expect(dialog.getByRole('alert')).toContainText('另存为 .docx')
+  await expect(page.getByRole('alert')).toContainText('没有可读取的文字')
+  await expect(notes).toBeVisible()
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '重新选择文件' }).click()
+  await (await picker).setFiles({ name: 'old.doc', mimeType: 'application/msword', buffer: Buffer.from('not a docx') })
+  await expect(page.getByRole('alert')).toContainText('另存为 .docx')
 
   await file.setInputFiles({ name: 'long.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     buffer: makeDocx(['长'.repeat(501_000)]) })
-  await expect(dialog.getByRole('status')).toContainText('超过这段讨论还能放的 500,000 字')
-  await dialog.getByRole('button', { name: '只保留前 500,000 字' }).click()
-  await expect(name).toHaveValue('long（节选）')
-  await dialog.getByRole('button', { name: '附加', exact: true }).click()
-  await expect(page.locator('.material-status')).toContainText('已附原文：long（节选）（500,000 字）')
+  const excerpt = page.getByRole('dialog', { name: '调整文件原文' })
+  await expect(excerpt.getByRole('alert')).toContainText('还能添加 500,000 字')
+  await excerpt.getByRole('button', { name: '只保留前 500,000 字' }).click()
+  await excerpt.getByRole('button', { name: '添加到对话' }).click()
+  await expect(page.getByRole('button', { name: '移除材料 long（节选）' })).toBeVisible()
 })
 
 test('学习记录列出复习结果和下次时间，可以停止一个主题并回到原对话', async ({ page, phone, user }) => {
@@ -968,22 +1003,44 @@ test('学习记录列出复习结果和下次时间，可以停止一个主题�
 test('附加过的原文可以在新对话里从我的材料选用，删除后对话里显示已删除', async ({ page, user }) => {
   await signIn(page, user.email)
   const list = page.getByRole('region', { name: '最近的对话' })
-  await page.getByRole('button', { name: '附加原文' }).click()
-  let dialog = page.getByRole('dialog', { name: '附加原文' })
-  await expect(dialog.getByText('还没有保存过材料')).toBeVisible()
-  await dialog.getByRole('textbox', { name: '原文' }).fill('九点测得树荫下的气温为二十度。')
-  await dialog.getByRole('textbox', { name: '名称（可选）' }).fill('气象笔记')
-  await dialog.getByRole('button', { name: '附加', exact: true }).click()
+  const add = page.getByRole('button', { name: '添加材料' })
+  await add.click()
+  await page.getByRole('button', { name: '选择已保存材料' }).click()
+  let dialog = page.getByRole('dialog', { name: '选择已保存材料' })
+  await expect(dialog.getByText('讨论过的原文会保存在这里。')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(add).toBeFocused()
+  await composer(page).fill('九点的气温是多少？')
+  await add.press('Enter')
+  await page.getByRole('button', { name: '粘贴原文' }).press('Enter')
+  const editor = page.getByRole('region', { name: '粘贴原文' })
+  const original = editor.getByRole('textbox', { name: '原文' })
+  await expect(original).toBeFocused()
+  await expect(composer(page)).toHaveValue('九点的气温是多少？')
+  await expect(composer(page)).toBeInViewport()
+  await expect(send(page)).toBeDisabled()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await editor.getByRole('button', { name: '添加到对话' }).click()
+  await expect(editor.getByRole('alert')).toHaveText('粘贴原文后即可添加。')
+  await expect(original).toBeFocused()
+  await original.fill('九点测得树荫下的气温为二十度。')
+  await editor.getByText('名称（可选）', { exact: true }).click()
+  await editor.getByRole('textbox', { name: '材料名称' }).fill('气象笔记')
+  await editor.getByRole('button', { name: '添加到对话' }).click()
+  await expect(editor).toBeHidden()
+  await expect(composer(page)).toBeFocused()
   const first = await sendText(page, '九点的气温是多少？')
 
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '新对话' }).click()
   await expect.poll(() => conversationIdOf(page)).not.toBe('')
-  await page.getByRole('button', { name: '附加原文' }).click()
-  dialog = page.getByRole('dialog', { name: '附加原文' })
+  await add.click()
+  await page.getByRole('button', { name: '选择已保存材料' }).click()
+  dialog = page.getByRole('dialog', { name: '选择已保存材料' })
+  await dialog.getByRole('searchbox', { name: '搜索材料' }).fill('气象')
   await dialog.getByRole('button', { name: '选用 气象笔记' }).click()
   await expect(dialog).toBeHidden()
   await expect(composer(page)).toBeFocused()
-  await expect(page.locator('.material-status')).toContainText('已选材料：气象笔记（15 字）')
+  await expect(page.getByRole('button', { name: '移除材料 气象笔记' })).toBeVisible()
   const second = await sendText(page, '记录里写了什么？')
   expect(second.materialContext?.sources.map(source => source.id)).toEqual(first.materialContext?.sources.map(source => source.id))
 

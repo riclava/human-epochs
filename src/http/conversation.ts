@@ -2,7 +2,7 @@ import { PassThrough } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { createConversationService } from "../app/conversation/service.js";
-import { conversationTextLimit, sendConversationCommandSchema, type ConversationStreamEvent } from "../contracts/conversation.js";
+import { conversationTextLimit, sendConversationCommandSchema, startPracticeSchema, type ConversationStreamEvent } from "../contracts/conversation.js";
 
 const deletedMessage = { reason: "deleted", message: "这个对话已删除。请打开其他对话或新建对话。" };
 
@@ -15,6 +15,19 @@ export function registerConversation(api: FastifyInstance, conversation: ReturnT
     return snapshot ?? reply.code(410).send(deletedMessage);
   });
   api.get("/conversation/materials", () => conversation.listMaterials());
+
+  api.post<{ Params: { conversationId: string } }>("/conversations/:conversationId/practice", async (request, reply) => {
+    const id = z.uuid().toLowerCase().safeParse(request.params.conversationId);
+    const input = startPracticeSchema.safeParse(request.body);
+    if (!id.success || !input.success) return reply.code(400).send({ message: "请刷新对话后再试。" });
+    const result = await conversation.startPractice(request.user!.id, id.data, input.data,
+      event => request.log.info({ ...event, requestId: input.data.commandId }, "Practice question"));
+    if (result.kind === "done") return result.result;
+    if (result.reason === "missing") return reply.code(404).send({ message: "这轮回复的原文已不可用。" });
+    if (result.reason === "unavailable") return reply.code(503).send({ message: "暂时无法根据这份原文出题，请稍后再试。" });
+    if (result.reason === "reused") return reply.code(409).send({ message: "这个操作已用于其他内容。请重新操作。" });
+    return reply.code(409).send({ message: "请先处理对话里的最新消息，再开始练习。" });
+  });
 
   api.post<{ Params: { requestId: string } }>("/conversation/:requestId/stop", async (request, reply) => {
     const id = z.uuid().toLowerCase().safeParse(request.params.requestId);

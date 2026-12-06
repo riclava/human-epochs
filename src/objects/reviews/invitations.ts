@@ -7,7 +7,12 @@ interface StoredReviewInvitation {
   reviewInvitationId: string;
   originRequestId: string;
   proposal: ReviewProposal;
+  dueAt: Date;
+  scheduled: boolean;
+  manual: boolean;
   questionRequestId: string | null;
+  questionConversationId: string | null;
+  hintClaimed: boolean;
   discussionVersion: string | null;
   sources: SavedSource[];
   conversationTitle: string | null;
@@ -15,15 +20,18 @@ interface StoredReviewInvitation {
 
 const reviewRows = `
   SELECT r.id AS "reviewInvitationId", r.origin_request_id AS "originRequestId", r.proposal,
-    r.question_request_id AS "questionRequestId", origin.material_context->>'discussionVersion' AS "discussionVersion",
+    r.due_at AS "dueAt", r.scheduled, r.manual,
+    r.question_request_id AS "questionRequestId", question.conversation_id AS "questionConversationId",
+    (r.hint_claimed_at IS NOT NULL) AS "hintClaimed", origin.material_context->>'discussionVersion' AS "discussionVersion",
     origin.material_context->'sources' AS sources, conversation.title AS "conversationTitle"
   FROM review_invitations r
   JOIN conversation_turns origin ON origin.user_id = r.user_id AND origin.request_id = r.origin_request_id
   JOIN conversation_turns evidence ON evidence.user_id = r.user_id AND evidence.request_id = r.id
+  LEFT JOIN conversation_turns question ON question.user_id = r.user_id AND question.request_id = r.question_request_id
   LEFT JOIN conversations conversation ON conversation.user_id = r.user_id AND conversation.id = origin.conversation_id
   WHERE r.user_id = $1 AND NOT r.cancelled AND origin.status = 'complete' AND evidence.status = 'complete'
     AND NOT origin.reply_blocks @> '[{"kind":"unavailable"}]'
-    AND NOT evidence.reply_blocks @> '[{"kind":"unavailable"}]'`;
+    AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)`;
 
 // A discussion's saved source. Course sources keep their text; a source the user attached keeps only a reference.
 export type SavedSource = { id: string; label: string; text?: string; deleted?: true };
@@ -57,41 +65,40 @@ export async function readReviewInvitations(db: Pool | PoolClient, userId: strin
   return result.rows.filter(sourceAvailable);
 }
 
-export async function readDueReviewInvitation(db: PoolClient, userId: string, now: Date): Promise<ReviewInvitation | undefined> {
-  const result = await db.query<StoredReviewInvitation>(reviewRows + ` AND r.question_request_id IS NULL AND r.due_at <= $2
-    AND EXISTS (SELECT 1 FROM users WHERE id = $1 AND review_reminders_enabled)`, [userId, now]);
+export async function readDueReviewInvitation(
+  db: PoolClient, userId: string, now: Date, { remindersOnly = true, unnotifiedOnly = false } = {},
+): Promise<ReviewInvitation | undefined> {
+  const result = await db.query<StoredReviewInvitation>(reviewRows + `
+    AND r.scheduled AND r.question_request_id IS NULL AND r.due_at <= $2
+    AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM users WHERE id = $1 AND review_reminders_enabled))
+    AND (NOT $4::boolean OR r.notified_at IS NULL)
+    ORDER BY r.due_at, origin.position, r.id`, [userId, now, remindersOnly, unnotifiedOnly]);
   const review = result.rows.find(sourceAvailable);
   if (review) return { reviewInvitationId: review.reviewInvitationId, topic: review.proposal.topic, sourceLabel: review.proposal.source.label,
     conversationTitle: review.conversationTitle };
 }
 
-export async function reviewRemindersEnabled(db: PoolClient, userId: string) {
-  const { rows: [user] } = await db.query<{ reviewRemindersEnabled: boolean }>(
-    'SELECT review_reminders_enabled AS "reviewRemindersEnabled" FROM users WHERE id = $1', [userId],
-  );
-  return user?.reviewRemindersEnabled === true;
-}
-
 export async function scheduleReviewInvitation(
   db: PoolClient, userId: string, evidenceId: string, originRequestId: string,
-  discussion: { discussionVersion: string | null; sources: SavedSource[] }, proposal: ReviewProposal, now: Date,
+  discussion: { discussionVersion: string | null; sources: SavedSource[] }, proposal: ReviewProposal, now: Date, scheduled = true,
 ) {
-  if (!reviewSourceAvailable(discussion.discussionVersion, discussion.sources, proposal.source) || !await reviewRemindersEnabled(db, userId)) return;
+  if (!reviewSourceAvailable(discussion.discussionVersion, discussion.sources, proposal.source)) return;
   const { rowCount: stopped } = await db.query(
     "SELECT 1 FROM review_topic_stops WHERE user_id = $1 AND origin_request_id = $2", [userId, originRequestId],
   );
   if (stopped) return;
   const { rows: [pending] } = await db.query<{ id: string }>(`
-    SELECT id FROM review_invitations WHERE user_id = $1 AND question_request_id IS NULL AND NOT cancelled
-  `, [userId]);
+    SELECT id FROM review_invitations
+    WHERE user_id = $1 AND origin_request_id = $2 AND question_request_id IS NULL AND NOT cancelled
+  `, [userId, originRequestId]);
   if (pending) {
     if ((await readReviewInvitations(db, userId, [pending.id])).length) return;
     await db.query('UPDATE review_invitations SET cancelled = true WHERE user_id = $1 AND id = $2', [userId, pending.id]);
   }
   const dueAt = new Date(now.getTime() + proposal.afterDays * 86_400_000);
   await db.query(`
-    INSERT INTO review_invitations (user_id, id, origin_request_id, due_at, proposal) VALUES ($1, $2, $3, $4, $5)
-  `, [userId, evidenceId, originRequestId, dueAt, proposal]);
+    INSERT INTO review_invitations (user_id, id, origin_request_id, due_at, proposal, scheduled) VALUES ($1, $2, $3, $4, $5, $6)
+  `, [userId, evidenceId, originRequestId, dueAt, proposal, scheduled]);
 }
 
 // Reschedule proposals among these blocks that the user confirmed. The confirming command names the proposal in its
@@ -104,37 +111,65 @@ export async function readConfirmedReschedules(db: PoolClient, userId: string, b
   return rows.map(row => row.blockId);
 }
 
-type Invitation = { due: boolean; cancelled: boolean; questionRequestId: string | null };
+type ReviewQuestion = { questionRequestId: string; conversationId: string };
 
-// Answers a due invitation: `later` asks again in a day, `accept` publishes its question under the command ID. An
-// invitation another device already accepted answers with that question.
+// A reminder can be deferred or accepted when due. The user can also explicitly start a scheduled review early.
 export async function answerReviewInvitation(
-  db: PoolClient, userId: string, { operation, reviewInvitationId, commandId }: { operation: "accept" | "later"; reviewInvitationId: string; commandId: string },
-  now: Date, publishQuestion: (question: string) => Promise<boolean>,
-): Promise<"missing" | "conflict" | { questionRequestId: string } | null> {
-  const { rows: [invitation] } = await db.query<Invitation>(`
-    SELECT due_at <= $3 AS due, cancelled, question_request_id AS "questionRequestId"
-    FROM review_invitations WHERE user_id = $1 AND id = $2
-  `, [userId, reviewInvitationId, now]);
-  if (!invitation) return "missing";
-  if (operation === "accept" && invitation.questionRequestId) return { questionRequestId: invitation.questionRequestId };
-  if (!invitation.due || invitation.cancelled || invitation.questionRequestId) return "conflict";
-  const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
-  if (!review) return "conflict";
+  db: PoolClient, userId: string, reviewInvitationId: string, now: Date,
+  action: { operation: "later" } | { operation: "accept" | "start_review"; question: ReviewQuestion; publishQuestion: (question: string) => Promise<boolean> },
+): Promise<"missing" | "conflict" | ReviewQuestion | null> {
   const params = [userId, reviewInvitationId];
-  if (operation === "later") {
+  const { rows: [invitation] } = await db.query<StoredReviewInvitation>(reviewRows + `
+    AND r.id = $2`, params);
+  if (!invitation) return "missing";
+  if (!sourceAvailable(invitation)) return "conflict";
+  if (!invitation.scheduled) return "conflict";
+  if (invitation.questionRequestId) {
+    return action.operation !== "later" && invitation.questionConversationId
+      ? { questionRequestId: invitation.questionRequestId, conversationId: invitation.questionConversationId }
+      : "conflict";
+  }
+  if (action.operation !== "start_review" && invitation.dueAt > now) return "conflict";
+  if (action.operation === "later") {
     await db.query("UPDATE review_invitations SET due_at = $3 WHERE user_id = $1 AND id = $2", [...params, new Date(now.getTime() + 86_400_000)]);
     return null;
   }
-  if (!await publishQuestion(review.proposal.question)) return "conflict";
-  await db.query("UPDATE review_invitations SET question_request_id = $3 WHERE user_id = $1 AND id = $2", [...params, commandId]);
-  return { questionRequestId: commandId };
+  if (!await action.publishQuestion(invitation.proposal.question)) return "conflict";
+  await db.query("UPDATE review_invitations SET question_request_id = $3 WHERE user_id = $1 AND id = $2", [...params, action.question.questionRequestId]);
+  return action.question;
 }
 
-// Turns reminders off: the waiting invitation is cancelled and no new one is offered until they are turned on again.
+// Only prompts and push delivery are disabled. The learner can still find scheduled reviews.
 export async function stopReviewReminders(db: PoolClient, userId: string) {
   await db.query("UPDATE users SET review_reminders_enabled = false WHERE id = $1", [userId]);
-  await db.query("UPDATE review_invitations SET cancelled = true WHERE user_id = $1 AND question_request_id IS NULL AND NOT cancelled", [userId]);
+}
+
+export async function scheduleFollowup(db: PoolClient, userId: string, reviewInvitationId: string) {
+  const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
+  if (!review || review.questionRequestId) return false;
+  const updated = await db.query(`
+    UPDATE review_invitations r SET scheduled = true
+    WHERE r.user_id = $1 AND r.id = $2 AND NOT r.cancelled AND NOT EXISTS (
+      SELECT 1 FROM review_topic_stops s WHERE s.user_id = r.user_id AND s.origin_request_id = r.origin_request_id
+    )
+  `, [userId, reviewInvitationId]);
+  return updated.rowCount === 1;
+}
+
+// Only the current unanswered question can reveal a hint. The receipt need not duplicate that text.
+export async function claimReviewHint(db: PoolClient, userId: string, reviewInvitationId: string, now: Date) {
+  const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
+  if (!review?.proposal.hint || !review.questionConversationId) return false;
+  if (review.hintClaimed) return true;
+  const claimed = await db.query(`
+    UPDATE review_invitations r SET hint_claimed_at = $3
+    WHERE r.user_id = $1 AND r.id = $2
+      AND r.question_request_id = (
+        SELECT request_id FROM conversation_turns WHERE user_id = $1 AND conversation_id = $4 ORDER BY position DESC LIMIT 1
+      )
+      AND NOT EXISTS (SELECT 1 FROM review_attempts a WHERE a.user_id = r.user_id AND a.review_invitation_id = r.id)
+  `, [userId, reviewInvitationId, now, review.questionConversationId]);
+  return claimed.rowCount === 1;
 }
 
 // Moves a review that has not been asked yet to a new due time, and returns the old one. A moved review is announced
@@ -142,7 +177,7 @@ export async function stopReviewReminders(db: PoolClient, userId: string) {
 export async function moveReviewInvitation(db: PoolClient, userId: string, reviewInvitationId: string, dueAt: Date, expected?: Date) {
   const { rows: [review] } = await db.query<{ dueAt: Date }>(`
     SELECT due_at AS "dueAt" FROM review_invitations
-    WHERE user_id = $1 AND id = $2 AND question_request_id IS NULL AND NOT cancelled FOR UPDATE
+    WHERE user_id = $1 AND id = $2 AND scheduled AND question_request_id IS NULL AND NOT cancelled FOR UPDATE
   `, [userId, reviewInvitationId]);
   if (!review || (expected && review.dueAt.getTime() !== expected.getTime())) return null;
   if (!(await readReviewInvitations(db, userId, [reviewInvitationId])).length) return null;
@@ -151,10 +186,10 @@ export async function moveReviewInvitation(db: PoolClient, userId: string, revie
   return { before: review.dueAt };
 }
 
-// The review the user has waiting, due or not, which the Agent may offer to move.
+// The earliest waiting review, due or not, which the Agent may offer to move.
 export async function readPendingReview(db: PoolClient, userId: string) {
-  const { rows } = await db.query<StoredReviewInvitation & { dueAt: Date }>(reviewRows.replace('SELECT r.id', 'SELECT r.due_at AS "dueAt", r.id')
-    + ` AND r.question_request_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id = $1 AND review_reminders_enabled)`, [userId]);
+  const { rows } = await db.query<StoredReviewInvitation>(reviewRows + `
+    AND r.scheduled AND r.question_request_id IS NULL ORDER BY r.due_at, origin.position, r.id`, [userId]);
   const review = rows.find(sourceAvailable);
   return review && { reviewInvitationId: review.reviewInvitationId, topic: review.proposal.topic, dueAt: review.dueAt };
 }

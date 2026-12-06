@@ -7,8 +7,6 @@ import type { Executed } from "./commands.js";
 export interface ObjectContext {
   // The clock grants expire and reviews fall due by.
   now: () => Date;
-  // Mail reminders under a grant need a mail service.
-  emailAvailable: boolean;
 }
 
 // One kind of learning object: how it is read, which commands change it, and why a command may be refused. Each

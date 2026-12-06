@@ -5,7 +5,7 @@ import { createApp } from '../src/app/create-app.js'
 import type { LearningGoalList } from '../src/contracts/learning-goal.js'
 import type { ModelClient } from '../src/runtime/model.js'
 import { splitConversationReply, settleProposals } from '../src/runtime/conversation-blocks.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 

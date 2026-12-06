@@ -2,7 +2,7 @@ import { expect, test as base, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 import { startMailbox } from '../fixtures/mail'
 
 const test = base.extend<{ user: { id: string; email: string; pool: Pool }; mailbox: Awaited<ReturnType<typeof startMailbox>> }>({

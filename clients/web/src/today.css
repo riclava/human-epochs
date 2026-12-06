@@ -1,0 +1,39 @@
+.page-content.today-page { max-width: var(--reading-width); container: today / inline-size; }
+.today-section + .today-section { margin-top: var(--section-gap); }
+.today-section h2 { font: 650 var(--text-section)/1.4 var(--font-display); }
+.today-section:not(.today-review) > h2 {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.today-review {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-subtle);
+}
+.today-review h2 { color: var(--color-muted); font-size: var(--text-small); }
+.today-review .today-title { font-size: var(--text-section); font-weight: 650; }
+.today-list { margin: 0; padding: 0; list-style: none; }
+.today-list > li { border-bottom: 1px solid var(--color-border); }
+.today-row, .today-item-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) 0; }
+.today-review .today-row { padding: var(--space-2) 0 0; }
+.today-row-main { min-width: 0; overflow-wrap: anywhere; }
+.today-title { margin: 0; font-size: var(--text-body); font-weight: 600; line-height: 1.4; }
+.today-progress, .today-meta { margin-top: var(--space-1); line-height: 1.5; }
+.today-progress, .today-meta, .today-empty { color: var(--color-muted); font-size: var(--text-small); }
+.today-meta { font-variant-numeric: tabular-nums; }
+.today-row > :is(a, button) { flex-shrink: 0; }
+.today-empty { margin-top: var(--space-3); }
+.today-item-link { min-height: var(--control-height); color: var(--color-ink); text-decoration: none; overflow-wrap: anywhere; }
+.today-item-link:focus-visible { outline-offset: 1px; }
+.today-item-title { font-weight: 550; }
+.today-item-copy { display: grid; gap: var(--space-1); }
+.today-item-copy .today-meta { margin: 0; }
+.today-item-link svg { flex-shrink: 0; width: 1rem; height: 1rem; color: var(--color-muted); }
+@media (hover: hover) {
+  .today-item-link:hover .today-item-title { text-decoration: underline; }
+}
+@container today (max-width: 22rem) {
+  .today-row { align-items: flex-start; flex-direction: column; gap: var(--space-2); }
+  .today-review { padding-inline: var(--space-4); }
+}

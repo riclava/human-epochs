@@ -29,8 +29,8 @@ export function startConversationDraft(userId: string, conversationId: string, d
   }
 }
 
-export function useConversationDraft(userId: string, conversationId: string) {
-  const key = draftKey(userId, conversationId)
+export function useConversationDraft(userId: string, conversationId: string, kind: 'message' | 'answer' = 'message') {
+  const key = draftKey(userId, conversationId) + (kind === 'answer' ? ':answer' : '')
   const [draft, setDraft] = useState<Draft>(() => {
     try {
       const saved = DraftSchema.safeParse(JSON.parse(sessionStorage.getItem(key) ?? 'null'))
@@ -39,7 +39,8 @@ export function useConversationDraft(userId: string, conversationId: string) {
     return { messageText: '' }
   })
   const currentDraft = useRef(draft)
-  const saveDraft = useCallback((value: Draft) => {
+  const saveDraft = useCallback((next: Draft | ((current: Draft) => Draft)) => {
+    const value = typeof next === 'function' ? next(currentDraft.current) : next
     currentDraft.current = value
     setDraft(value)
     try {

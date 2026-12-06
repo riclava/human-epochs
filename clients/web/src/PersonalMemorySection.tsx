@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { UserConversationTurn } from '../../../src/contracts/conversation'
 import { personalMemoryBodyLimit } from '../../../src/contracts/personal-memory'
 import type { PersonalMemoryCandidate, PersonalMemoryCommand, PersonalMemorySnapshot, PersonalMemory } from '../../../src/contracts/personal-memory'
 import type { CommandResponse } from '../../../src/contracts/objects'
 import { HttpError, request } from './api'
+import { icons } from './icons'
 import { kindLabel, MemoryForm, type MemoryDetails } from './MemoryForm'
 
 type Unsent<T = PersonalMemoryCommand> = T extends PersonalMemoryCommand ? Omit<T, 'commandId'> : never
@@ -37,12 +38,15 @@ function SuggestionSetting({ enabled, saving, onChange }: { enabled: boolean; sa
   </div>
 }
 
-export function PersonalMemorySection({ userId, memories, candidates = [], suggestionsEnabled, source, onSaved, onReload, onUnauthorized }: {
+export function PersonalMemorySection({ userId, memories, candidates = [], suggestionsEnabled, settingsOpen, source,
+  onSettingsClose, onSaved, onReload, onUnauthorized }: {
   userId: string
   memories: PersonalMemory[]
   candidates?: PersonalMemoryCandidate[]
   // Only the conversation-level section manages the suggestion setting.
   suggestionsEnabled?: boolean
+  settingsOpen?: boolean
+  onSettingsClose?: () => void
   source?: Source
   onSaved: (snapshot: PersonalMemorySnapshot) => void
   onReload: () => void
@@ -58,8 +62,19 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
   const [status, setStatus] = useState('')
   const pending = useRef<{ key: string; id: string; controller: AbortController } | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
+  const settings = useRef<HTMLDialogElement>(null)
+  const settingsTitle = useRef<HTMLHeadingElement>(null)
+  const focusControl = () => (settingsTitle.current ?? toggle.current)?.focus()
   const dialog = useRef<HTMLDialogElement>(null)
+  const managesSuggestions = suggestionsEnabled !== undefined
+  const expanded = managesSuggestions ? settingsOpen === true : open
   useEffect(() => () => pending.current?.controller.abort(), [])
+  useLayoutEffect(() => {
+    const element = settings.current
+    if (!settingsOpen || !element || element.open) return
+    element.showModal()
+    settingsTitle.current?.focus()
+  }, [settingsOpen])
 
   async function change(command: Unsent) {
     if (saving || stale) return
@@ -83,7 +98,7 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
       onSaved(snapshot)
       setStatus(command.operation === 'set_suggestions'
         ? command.enabled ? '已开启记忆提议。' : '已关闭记忆提议。' : savedStatus[command.operation])
-      if (command.operation !== 'set_suggestions') toggle.current?.focus()
+      if (command.operation !== 'set_suggestions') focusControl()
     } catch (failure) {
       if (controller.signal.aborted) return
       if (failure instanceof HttpError && failure.status === 401) onUnauthorized()
@@ -123,26 +138,20 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
     setError('')
     setStale(false)
     onReload()
-    toggle.current?.focus()
+    focusControl()
   }
 
-  const managesSuggestions = suggestionsEnabled !== undefined
   if (!source && !managesSuggestions && !memories.length && !open && !status) return null
   const label = open ? '收起记忆'
     : !source ? memories.length ? '查看已保存的记忆' : '记忆设置'
       : memories.length ? '查看这条消息的记忆'
         : candidates.length ? `查看记忆提议（${candidates.length}）` : '记住这条消息'
-  return <div className="message-memory">
-    <button ref={toggle} type="button" className="memory-toggle" aria-expanded={open} aria-controls={id} aria-disabled={saving || undefined}
-      onClick={() => {
-        if (saving) return
-        setOpen(!open)
-        if (!stale) setError('')
-        setEditing(!open && !stale && source && !memories.length && !candidates.length ? { kind: 'new' } : null)
-      }}>{label}</button>
+  const quietAction = !!source && !open && !memories.length && !candidates.length
+  const panel = <>
     <p className="memory-status" role="status">{status}</p>
-    <section id={id} className="message-memory-panel" aria-label={source ? '这条消息的记忆' : '已保存的记忆'} hidden={!open}>
-      {open && <>
+    <section id={id} className={managesSuggestions ? 'memory-settings-body' : 'message-memory-panel'}
+      aria-label={source ? '这条消息的记忆' : '已保存的记忆'} hidden={!expanded}>
+      {expanded && <>
         {suggestionsEnabled !== undefined && <SuggestionSetting enabled={suggestionsEnabled} saving={saving || stale}
           onChange={enabled => void change({ operation: 'set_suggestions', enabled })} />}
         {memories.length > 0 && <ul className="message-memory-list">{memories.map(record => <li key={record.id}>
@@ -176,7 +185,7 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
         {editing ? <MemoryForm key={editingKey(editing)} initial={initialDetails(editing)}
           authorizationHint={editing.kind === 'candidate' && editing.candidate.suggestedForTutoring ? 'Agent 建议用于学习辅导，由你决定是否授权。' : undefined}
           saving={saving} stale={stale} error={forgetting ? '' : error}
-          onSubmit={details => submit(editing, details)} onCancel={() => { setEditing(null); setError(''); toggle.current?.focus() }} />
+          onSubmit={details => submit(editing, details)} onCancel={() => { setEditing(null); setError(''); focusControl() }} />
           : source && <button type="button" disabled={saving || stale} onClick={() => setEditing({ kind: 'new' })}>从这条消息记住信息</button>}
         {!editing && error && !forgetting && <p role="alert" className="form-error">{error}</p>}
         {stale && !forgetting && <button type="button" onClick={reset}>重新读取对话</button>}
@@ -196,5 +205,31 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
         </dialog>
       </>}
     </section>
+  </>
+
+  if (managesSuggestions) return <dialog ref={settings} className="memory-dialog conversation-memory-dialog" aria-labelledby={id + '-title'}
+      onCancel={event => { if (saving) event.preventDefault() }} onClose={() => {
+        setEditing(null)
+        setStatus('')
+        if (!stale) setError('')
+        onSettingsClose?.()
+      }}>
+      <header><h2 id={id + '-title'} ref={settingsTitle} tabIndex={-1}>记忆设置</h2>
+        <button type="button" className="quiet" disabled={saving} onClick={() => settings.current?.close()}>完成</button>
+      </header>
+      {panel}
+    </dialog>
+
+  return <div className="message-memory" data-open={open || undefined} data-inline={quietAction && !status || undefined}>
+    <button ref={toggle} type="button" className={quietAction ? 'memory-toggle is-icon' : 'memory-toggle'}
+      aria-label={quietAction ? label : undefined} title={quietAction ? label : undefined}
+      aria-expanded={open} aria-controls={id} aria-disabled={saving || undefined}
+      onClick={() => {
+        if (saving) return
+        setOpen(!open)
+        if (!stale) setError('')
+        setEditing(!open && !stale && source && !memories.length && !candidates.length ? { kind: 'new' } : null)
+      }}>{quietAction ? icons.bookmark : label}</button>
+    {panel}
   </div>
 }

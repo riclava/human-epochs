@@ -3,10 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createApp } from '../src/app/create-app.js'
 import type { ConversationList, ConversationListItem, ConversationSnapshot } from '../src/contracts/conversation.js'
-import type { TodayView } from '../src/contracts/today.js'
 import type { ModelClient } from '../src/runtime/model.js'
 import { publishedDiscussions } from '../src/courses/catalog.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 
@@ -162,11 +161,7 @@ test('a conversation can be renamed and deleted with replay-safe commands; confi
   const doomed = randomUUID()
   const kept = randomUUID()
   const discussion = publishedDiscussions[0]!
-  const material = await turnOf(await api.send(doomed, discussion.question, { materialSelection: { discussionVersion: discussion.discussionVersion } }))
-  const activity = await server.inject({ method: 'POST', url: '/api/activities/commands', headers: { cookie },
-    payload: { operation: 'start', commandId: randomUUID(), requestId: material.requestId } })
-  assert.equal(activity.statusCode, 200, activity.payload)
-  const activityId = activity.json().result.activityId
+  await turnOf(await api.send(doomed, discussion.question, { materialSelection: { discussionVersion: discussion.discussionVersion } }))
   const note = await turnOf(await api.send(doomed, '我想先学会看星图。'))
   const saved = await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie }, payload: {
     operation: 'remember', commandId: randomUUID(), kind: 'wish', body: '我想先学会看星图。', topic: '星图',
@@ -202,8 +197,7 @@ test('a conversation can be renamed and deleted with replay-safe commands; confi
   const memories = (await server.inject({ url: '/api/personal-memories', headers: { cookie } })).json().memories
   assert.deepEqual(memories.map((item: { body: string; sourceRequestId: string | null }) => [item.body, item.sourceRequestId]),
     [['我想先学会看星图。', null]], 'a memory saved from the conversation stays, without its source')
-  assert.equal((await server.inject({ url: '/api/activities/' + activityId, headers: { cookie } })).statusCode, 200,
-    'an activity started from the discussion stays')
+
 })
 
 test('the list marks unread replies and replies in progress; conversations can be read, pinned and archived', { timeout: 15_000 }, async t => {
@@ -266,8 +260,6 @@ test('the list marks unread replies and replies in progress; conversations can b
   assert.equal(archived.statusCode, 200, archived.payload)
   assert.deepEqual(await flags(stars), { pinned: false, archived: true, unread: true, replying: false }, 'archiving takes the pin away')
   assert.deepEqual((await command(archive)).json(), archived.json(), 'a replayed archive answers from its receipt')
-  const today = (await server.inject({ url: '/api/today', headers: { cookie } })).json<TodayView>()
-  assert.deepEqual(today.recentConversations.map(item => item.conversationId), [python], 'Today leaves archived conversations out')
 
   await turnOf(await api.send(stars, '我又想起一个问题。'))
   assert.equal((await flags(stars)).archived, false, 'writing in an archived conversation brings it back')

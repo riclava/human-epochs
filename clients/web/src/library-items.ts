@@ -1,7 +1,7 @@
 import { delegationActionLabels } from '../../../src/contracts/delegation'
 import type { Library } from '../../../src/contracts/objects'
 import { kindLabel } from './MemoryForm'
-import { activityHref, conversationHref, libraryHref, type LibrarySection } from './routes'
+import { conversationHref, libraryHref, type LibrarySection } from './routes'
 import { formatCount, formatDay, matchesQuery } from './ui'
 
 // One thing in the library as the overview lists it, whatever kind of object it is.
@@ -17,19 +17,6 @@ export interface LibraryItem {
 
 export const goalStatusLabels = { active: '进行中', paused: '已暂停', done: '已完成' } as const
 export const delegationStateLabels = { active: '有效', expired: '已到期', used_up: '次数已用完', revoked: '已撤销' } as const
-
-export function sectionCounts(library: Library): Record<LibrarySection | 'all', number> {
-  const counts: Record<LibrarySection, number> = {
-    conversations: library.conversation.conversations.length,
-    materials: library.material.materials.length,
-    memories: library.memory.memories.length + library.memory.candidates.length,
-    goals: library.goal.goals.length,
-    reviews: library.review.topics.length,
-    delegations: library.delegation.delegations.length,
-    activities: library.activity.activities.length,
-  }
-  return { ...counts, all: Object.values(counts).reduce((sum, count) => sum + count, 0) }
-}
 
 const timeOf = (iso: string | null | undefined) => iso ? Date.parse(iso) : null
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ')
@@ -66,10 +53,6 @@ export function libraryItems(library: Library, query: string): LibraryItem[] {
       section: 'delegations' as const, id: item.id, title: delegationActionLabels[item.action],
       detail: joined(delegationStateLabels[item.state], `已用 ${item.uses} / ${item.maxUses} 次`),
       href: libraryHref('delegations'), time: timeOf(item.createdAt),
-    })),
-    ...library.activity.activities.map(item => ({
-      section: 'activities' as const, id: item.activityId, title: item.title,
-      detail: `已领 ${item.hintsClaimed} / ${item.hintsTotal} 条提示`, href: activityHref(item.activityId), time: null,
     })),
   ]
   return items.filter(item => matchesQuery(query, item.title, item.detail)).sort((a, b) => (b.time ?? 0) - (a.time ?? 0))

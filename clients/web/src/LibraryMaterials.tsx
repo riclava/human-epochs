@@ -5,7 +5,7 @@ import type { LibrarySectionProps } from './LibraryView'
 import { useObject } from './objects-client'
 import { conversationHref } from './routes'
 import { ConfirmDialog, formatCount, formatDay, matchesQuery, RowActions } from './ui'
-import { SourceSite } from './WebPageField'
+import { SourceSite } from './SourceSite'
 
 export function LibraryMaterials({ userId, onUnauthorized, initial, onChange, query, headingRef }: LibrarySectionProps<'material'>) {
   const { view, loadError, reload: load, send } = useObject('material', userId, onUnauthorized, { initial, onChange })
@@ -46,7 +46,7 @@ export function LibraryMaterials({ userId, onUnauthorized, initial, onChange, qu
       <button type="button" onClick={() => void load()}>重新读取</button>
     </div>}
     {materials && !materials.length && <div className="empty-state"><p className="empty-state-title">还没有保存过材料</p>
-      <p>在对话里通过「附加原文」粘贴文字、读取文件或网页后，它会出现在这里，之后可以在任何对话里直接选用。</p></div>}
+      <p>在对话里用「添加材料」讨论原文后，可以在这里找到它。</p></div>}
     {materials && materials.length > 0 && !shown.length && <p className="empty-state">没有找到「{query}」相关的材料。</p>}
     {shown.length > 0 && <ul className="object-list material-items">
       {shown.map(item => <li key={item.id} className="object-row">

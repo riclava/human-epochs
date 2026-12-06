@@ -2,14 +2,13 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { createApp } from '../src/app/create-app.js'
-import { processNextDelegatedReminder } from '../src/objects/delegations/actions.js'
 import { processNextMemoryExtraction } from '../src/objects/memories/extraction.js'
 import { defaultAgentSettings } from '../src/contracts/agent-settings.js'
 import type { ConversationSnapshot, ConversationTurn } from '../src/contracts/conversation.js'
 import type { DelegationView } from '../src/contracts/delegation.js'
 import type { LearningGoalList } from '../src/contracts/learning-goal.js'
 import type { ModelClient } from '../src/runtime/model.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 
@@ -128,10 +127,10 @@ test('a progress grant updates the goal within its period and count, and each up
   assert.deepEqual((await view()).delegations, [])
 })
 
-test('reviews move by confirmation or under a grant, due reviews are mailed once, and granted memory kinds are saved', { timeout: 20_000 }, async t => {
+test('reviews move by confirmation or under a grant, and granted memory kinds are saved', { timeout: 20_000 }, async t => {
   const user = await createTestUser(pool)
   t.after(() => removeTestUser(pool, user.id))
-  let time = Date.parse('2026-03-02T08:00:00Z')
+  const time = Date.parse('2026-03-02T08:00:00Z')
   const now = () => new Date(time)
   const day = 86_400_000
   let reply = '好的。'
@@ -149,9 +148,7 @@ test('reviews move by confirmation or under a grant, due reviews are mailed once
     ordinaryInputs.push(JSON.stringify(messages))
     return { kind: 'text', text: reply }
   }
-  const sent: { to: string; subject: string; text: string }[] = []
-  const mail = { send: async (message: { to: string; subject: string; text: string }) => { sent.push(message) }, baseUrl: 'https://learn.example.test' }
-  const server = createApp(pool, model, undefined, undefined, { reviewNow: now, mail })
+  const server = createApp(pool, model, undefined, undefined, { reviewNow: now })
   t.after(() => server.close())
   const cookie = await login(server, user.email)
   const conversationId = randomUUID()
@@ -196,21 +193,7 @@ test('reviews move by confirmation or under a grant, due reviews are mailed once
   assert.equal((await run({ operation: 'undo', action: 'reschedule_review', operationId: movedBlock.id })).statusCode, 200)
   assert.equal(await dueAt(), time + 5 * day)
 
-  // A mail reminder goes to the confirmed address, once per due review.
-  await pool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [user.id])
-  const mailGrant = { operation: 'grant', grant: { action: 'email_review_reminder', days: 30, maxUses: 5 } }
-  assert.equal((await run(mailGrant)).json().reason, 'email_unavailable', 'only a confirmed address')
-  await pool.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [user.id])
-  assert.equal((await run(mailGrant)).json<{ view: DelegationView }>().view.delegations.find(item => item.action === 'email_review_reminder')!.email, user.email)
-  assert.equal(await processNextDelegatedReminder(pool, mail, now), false, 'nothing is due yet')
-  time += 6 * day
-  assert.equal(await processNextDelegatedReminder(pool, mail, now), true)
-  assert.equal(await processNextDelegatedReminder(pool, mail, now), false, 'each review is mailed once')
-  assert.deepEqual(sent.map(message => [message.to, message.subject]), [[user.email, '该复习了']])
-  assert.match(sent[0]!.text, /「冷锋过境」.*\nhttps:\/\/learn\.example\.test\/#\/today/u)
-  const mailed = (await view()).executions.find(item => item.action === 'email_review_reminder')!
-  assert.deepEqual([mailed.target, mailed.undoable], ['冷锋过境', false])
-  assert.equal((await run({ operation: 'undo', action: 'email_review_reminder', operationId: mailed.operationId })).json().reason, 'not_undoable')
+  assert.equal((await run({ operation: 'grant', grant: { action: 'email_review_reminder', days: 30, maxUses: 5 } })).statusCode, 400)
 
   // Stated facts are saved at once under a grant; wishes and inferences still wait for the user.
   await server.inject({ method: 'POST', url: '/api/personal-memories/commands', headers: { cookie },

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { LearningGoal } from '../../../src/contracts/learning-goal'
 import type { LearningTopic, ReviewResult } from '../../../src/contracts/learning'
 import type { LibrarySectionProps } from './LibraryView'
+import { StartReviewButton } from './LearningActions'
 import { useObject, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
 import { formatDay, matchesQuery, RowActions } from './ui'
@@ -11,10 +12,12 @@ const resultLabels: Record<ReviewResult, string> = { recalled: '独立答出', p
 function nextReview(topic: LearningTopic) {
   if (topic.stopped) return '已停止复习这个主题。'
   if (!topic.nextReviewAt) return '暂时没有安排下一次复习。'
-  return Date.parse(topic.nextReviewAt) <= Date.now() ? '已到复习时间，回到任意对话就能看到邀请。' : `下次复习：${formatDay(topic.nextReviewAt)}`
+  return Date.parse(topic.nextReviewAt) <= Date.now() ? '已到复习时间。' : `下次复习：${formatDay(topic.nextReviewAt)}`
 }
 
-function TopicItem({ topic, busy, onStop }: { topic: LearningTopic; busy: boolean; onStop: () => void }) {
+function TopicItem({ topic, busy, onStop, userId, onUnauthorized }: {
+  topic: LearningTopic; busy: boolean; onStop: () => void; userId: string; onUnauthorized: () => void
+}) {
   const headingId = 'learning-topic-' + topic.originRequestId
   return <li className="object-row">
     <article className="learning-topic object-main" aria-labelledby={headingId}>
@@ -31,10 +34,14 @@ function TopicItem({ topic, busy, onStop }: { topic: LearningTopic; busy: boolea
         </ol>
         : <p className="object-detail">还没有作答记录。</p>}
     </article>
-    {!topic.stopped && <RowActions label={topic.topic + ' 的操作'}>{close => <>
-      <a href={conversationHref(topic.conversationId)} onClick={() => close(false)}>打开原对话</a>
-      <button type="button" className="danger" disabled={busy} onClick={() => { close(); onStop() }}>不再复习这个主题</button>
-    </>}</RowActions>}
+    {!topic.stopped && <div className="row-buttons">
+      {topic.nextReviewInvitationId && <StartReviewButton userId={userId} onUnauthorized={onUnauthorized} conversationId={topic.conversationId}
+        reviewInvitationId={topic.nextReviewInvitationId} topic={topic.topic} />}
+      <RowActions label={topic.topic + ' 的操作'}>{close => <>
+        <a href={conversationHref(topic.conversationId)} onClick={() => close(false)}>打开原对话</a>
+        <button type="button" className="danger" disabled={busy} onClick={() => { close(); onStop() }}>不再复习这个主题</button>
+      </>}</RowActions>
+    </div>}
   </li>
 }
 
@@ -69,12 +76,12 @@ export function LibraryReviews({ userId, onUnauthorized, initial, onChange, quer
       <button type="button" onClick={() => void load()}>重新读取</button>
     </div>}
     {record && !record.remindersEnabled && <div className="notice learning-reminders-off">
-      <p>你已停止所有复习提醒，到期的复习不会出现在对话里。</p>
+      <p>复习提醒已关闭。你可以在这里或「今天」打开已有的复习。</p>
       <button type="button" disabled={busy} onClick={() => void run({ operation: 'resume_reminders' }, '已重新开启复习提醒。')}>
         重新开启复习提醒</button>
     </div>}
     {record && !record.topics.length && <div className="empty-state"><p className="empty-state-title">还没有复习记录</p>
-      <p>讨论课程或你附加的原文后，Agent 会在合适的时候邀请你复习。</p></div>}
+      <p>讨论一份材料后，可以在回复下练一题并安排下次复习。</p></div>}
     {record && record.topics.length > 0 && goals.length > 0 && <div className="learning-filter">
       <label htmlFor="learning-goal-filter">按学习目标查看</label>
       <select id="learning-goal-filter" value={goalFilter} onChange={event => setGoalFilter(event.target.value)}>
@@ -86,7 +93,7 @@ export function LibraryReviews({ userId, onUnauthorized, initial, onChange, quer
     {record && record.topics.length > 0 && !shown.length && <p className="empty-state">{query
       ? `没有找到「${query}」相关的复习主题。` : '这个目标下还没有复习主题。把相关对话归到这个目标后，它的复习会出现在这里。'}</p>}
     {shown.length > 0 && <ul className="object-list learning-topics">
-      {shown.map(topic => <TopicItem key={topic.originRequestId} topic={topic} busy={busy}
+      {shown.map(topic => <TopicItem key={topic.originRequestId} topic={topic} busy={busy} userId={userId} onUnauthorized={onUnauthorized}
         onStop={() => void run({ operation: 'stop_topic', originRequestId: topic.originRequestId }, `已停止复习「${topic.topic}」。`)} />)}
     </ul>}
   </div>

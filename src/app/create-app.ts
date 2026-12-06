@@ -10,7 +10,6 @@ import { createConversationService } from "./conversation/service.js";
 import { processNextSummary } from "./conversation/summaries.js";
 import { processNextMemoryExtraction } from "../objects/memories/extraction.js";
 import { createWebPageImport, type WebPageSettings } from "../objects/materials/materials.js";
-import { processNextDelegatedReminder } from "../objects/delegations/actions.js";
 import { createAccountRecovery } from "./account-recovery.js";
 import type { MailSettings } from "./mail.js";
 import { createPushReminders, processNextPushReminder, type PushSettings } from "./push-reminders.js";
@@ -32,8 +31,7 @@ export function createApp(
     auth: createAuthService(pool, settingsAdminEmails, mail !== null),
     conversation: createConversationService(pool, settings, reviewNow),
     importWebPage: createWebPageImport(pool, webPages),
-    // Mail reminders under a grant use the same mail service as account mail.
-    objects: { now, emailAvailable: mail !== null },
+    objects: { now },
     settings,
     pool,
     registration,
@@ -45,7 +43,6 @@ export function createApp(
     { name: "conversation summary", run: signal => processNextSummary(pool, settings.execution, signal) },
     { name: "memory extraction", run: signal => processNextMemoryExtraction(pool, settings.execution, signal, undefined, now) },
     ...(push ? [{ name: "review reminder", run: (signal: AbortSignal) => processNextPushReminder(pool, push, now, signal) }] : []),
-    ...(mail ? [{ name: "delegated reminder mail", run: (signal: AbortSignal) => processNextDelegatedReminder(pool, mail, now, signal) }] : []),
   ]);
   return app;
 }

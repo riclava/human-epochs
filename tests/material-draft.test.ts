@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeDiscussion, describeLabels, materialBudget, materialSelectionFor } from '../clients/web/src/material-draft.js'
+import { activeDiscussion, attachmentLabel, describeLabels, materialBudget, materialSelectionFor } from '../clients/web/src/material-draft.js'
 import type { ConversationTurn } from '../src/contracts/conversation.js'
 
 const turn = (requestId: string, status: ConversationTurn['status'], sources?: { id: string; label: string; text: string }[]): ConversationTurn => ({
@@ -35,9 +35,10 @@ test('the next message carries the continued discussion, a new source, both or n
   assert.equal(describeLabels(['甲', '乙', '丙']), '甲、乙 等 3 份')
 })
 
-test('an unnamed source is named after its first sentence', async () => {
-  const { defaultLabel } = await import('../clients/web/src/MaterialComposer.js')
-  assert.equal(defaultLabel('周一上午，小林到图书馆借书。馆员说书已借出。'), '周一上午，小林到图书馆借书')
-  assert.equal(defaultLabel('甲'.repeat(30)), '甲'.repeat(19) + '…')
-  assert.equal(defaultLabel('   \n  '), '我的原文')
+test('an unnamed source is named after its first sentence', () => {
+  assert.equal(attachmentLabel('周一上午，小林到图书馆借书。馆员说书已借出。'), '周一上午，小林到图书馆借书')
+  assert.equal(attachmentLabel('甲'.repeat(30)), '甲'.repeat(19) + '…')
+  assert.equal(attachmentLabel('   \n  '), '我的原文')
+  assert.equal(attachmentLabel('首先读这一段。', '  序言  '), '序言')
+  assert.equal(attachmentLabel('首先读这一段。', '甲'.repeat(130)), '甲'.repeat(120))
 })

@@ -15,44 +15,37 @@ const failures = {
 
 type Group = { key: string; label: string; goal: LearningGoal | null; items: ConversationListItem[] }
 
-// The conversations the sidebar shows, leaving out archived ones: pinned first, then those under each learning goal,
-// the most recently used goal first, then the rest under "其他对话". Without pins or goals the list stays one flat group.
-export function groupConversations(items: ConversationListItem[], goals: LearningGoal[] | null): Group[] {
-  const pinned: ConversationListItem[] = []
-  const byGoal = new Map<string, ConversationListItem[]>()
-  const loose: ConversationListItem[] = []
+function groupConversations(items: ConversationListItem[], goals: LearningGoal[] | null): Group[] {
+  const pinned: Group = { key: 'pinned', label: '置顶', goal: null, items: [] }
+  const loose: Group = { key: 'none', label: '其他对话', goal: null, items: [] }
+  const goalsById = new Map(goals?.map(goal => [goal.id, goal]))
+  const byGoal = new Map<string, Group>()
   for (const item of items) {
     if (item.archived) continue
-    if (item.pinned) { pinned.push(item); continue }
-    const goal = item.goalId && goals?.find(candidate => candidate.id === item.goalId)
-    if (!goal) { loose.push(item); continue }
-    byGoal.set(goal.id, [...byGoal.get(goal.id) ?? [], item])
+    if (item.pinned) { pinned.items.push(item); continue }
+    const goal = item.goalId ? goalsById.get(item.goalId) : undefined
+    if (!goal) { loose.items.push(item); continue }
+    const group = byGoal.get(goal.id) ?? { key: goal.id, label: goal.title, goal, items: [] }
+    group.items.push(item)
+    byGoal.set(goal.id, group)
   }
-  const grouped = [...byGoal].map(([id, owned]) => {
-    const goal = goals!.find(candidate => candidate.id === id)!
-    return { key: id, label: goal.title, goal, items: owned }
-  })
-  return [
-    ...pinned.length ? [{ key: 'pinned', label: '置顶', goal: null, items: pinned }] : [],
-    ...grouped,
-    ...loose.length ? [{ key: 'none', label: '其他对话', goal: null, items: loose }] : [],
-  ]
+  return [pinned, ...byGoal.values(), loose].filter(group => group.items.length)
 }
 
-// What the row says in the place of its time: a reply being written, or one not read yet.
-function RowState({ item, now }: { item: ConversationListItem; now: number }) {
+function RowState({ item, recency }: { item: ConversationListItem; recency: string }) {
   if (item.replying) return <span className="conversation-state is-replying"><span className="sr-only">正在回复</span></span>
   if (item.unread) return <span className="conversation-state is-unread"><span className="sr-only">有新回复</span></span>
-  return <time className="conversation-time" dateTime={item.updatedAt}>{formatRecency(item.updatedAt, now)}</time>
+  return <time className="sr-only" dateTime={item.updatedAt}>{recency}</time>
 }
 
-export function ConversationListPanel({ userId, items, goals, loaded, error, currentId, onReplace, onRefresh, onNavigate, onUnauthorized }: {
+export function ConversationListPanel({ userId, items, goals, loaded, error, currentId, unreadOnly, onReplace, onRefresh, onNavigate, onUnauthorized }: {
   userId: string
   items: ConversationListItem[]
   goals: LearningGoal[] | null
   loaded: boolean
   error: boolean
   currentId: string | null
+  unreadOnly: boolean
   onReplace: (list: ConversationList) => void
   onRefresh: () => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void
@@ -92,6 +85,15 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
       const { view } = await sendCommand('conversation', userId, { ...command, commandId: taken.id })
       taken.settle()
       if (focusAfter) focusRow.current = focusAfter
+      if (command.operation === 'pin' && !command.pinned) {
+        const goalId = view.conversations.find(item => item.conversationId === command.conversationId)?.goalId
+        if (goalId) setCollapsed(current => {
+          if (!current.has(goalId)) return current
+          const next = new Set(current)
+          next.delete(goalId)
+          return next
+        })
+      }
       onReplace(view)
       return true
     } catch (cause) {
@@ -119,7 +121,10 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
   }
 
   async function change(item: ConversationListItem, command: Unsent<'conversation'>, done: string) {
-    if (await run(command, item.conversationId)) setStatus(done)
+    const leavesList = unreadOnly && command.operation === 'mark_read'
+    if (!await run(command, leavesList ? undefined : item.conversationId)) return
+    setStatus(done)
+    if (leavesList) heading.current?.focus()
   }
 
   // The archived row leaves the sidebar, so focus moves to the list heading. The conversation stays open if it was.
@@ -145,7 +150,7 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
     if (!next.delete(key)) next.add(key)
     return next
   })
-  const groups = groupConversations(items, goals)
+  const groups = groupConversations(unreadOnly ? items.filter(item => item.unread) : items, goals)
   const showGroups = groups.some(group => group.key !== 'none')
   const shown = groups.flatMap(group => group.items)
 
@@ -165,12 +170,12 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
         <button type="button" disabled={saving} onClick={() => { focusRow.current = conversationId; setRenaming(null) }}>取消</button>
       </form>
     </li>
-    // The whole row opens the conversation. With a mouse, its time or state gives way to "⋯" on hover or focus.
+    const recency = formatRecency(item.updatedAt, now)
     return <li key={conversationId}>
       <div className="conversation-item" id={id + '-actions-' + conversationId}>
         <a href={conversationHref(conversationId)} onClick={onNavigate}
-          aria-current={conversationId === currentId ? 'page' : undefined} title={item.title}><span>{item.title}</span></a>
-        <RowState item={item} now={now} />
+          aria-current={conversationId === currentId ? 'page' : undefined} title={`${item.title} · ${recency}`}><span>{item.title}</span></a>
+        <RowState item={item} recency={recency} />
         <RowActions label={item.title + ' 的操作'}>{close => <>
           <button type="button" onClick={() => {
             close()
@@ -197,20 +202,25 @@ export function ConversationListPanel({ userId, items, goals, loaded, error, cur
       <p role="alert">暂时无法读取对话列表。</p>
       <button type="button" onClick={onRefresh}>重新读取</button>
     </div>}
-    {loaded && !error && !items.length && <p className="conversation-list-empty">发出第一条消息后，对话会出现在这里。</p>}
-    {loaded && !error && items.length > 0 && !shown.length && <p className="conversation-list-empty">
+    {loaded && !error && !shown.length && unreadOnly && <p className="conversation-list-empty">没有对话收到新回复。</p>}
+    {loaded && !error && !items.length && !unreadOnly && <p className="conversation-list-empty">发出消息后，对话会出现在这里。</p>}
+    {loaded && !error && items.length > 0 && !shown.length && !unreadOnly && <p className="conversation-list-empty">
       对话都已归档，可以在<a href={libraryHref('conversations')} onClick={onNavigate}>资料库</a>里找到。</p>}
     {shown.length > 0 && <div className="conversation-groups">
       {showGroups ? groups.map(group => {
-        const open = !collapsed.has(group.key)
-        return <div key={group.key} className="conversation-group">
-          <button type="button" className="conversation-group-toggle" aria-expanded={open} aria-controls={id + '-group-' + group.key}
+        const open = !group.goal || !collapsed.has(group.key)
+        return <div key={group.key} className={group.goal ? 'conversation-group is-goal' : 'conversation-group'}>
+          {group.goal ? <button type="button" className="conversation-group-toggle" aria-expanded={open} aria-controls={id + '-group-' + group.key}
             onClick={() => toggleGroup(group.key)}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
-              <path d={open ? 'm7 10 5 5 5-5' : 'm10 7 5 5-5 5'} /></svg>
+            <svg className="conversation-group-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={open
+                ? 'M3.5 18.5v-12a2 2 0 0 1 2-2H10l2 2h6.5a2 2 0 0 1 2 2V10m-17 8.5 2.2-7a2 2 0 0 1 1.9-1.5H21l-2.4 7a2 2 0 0 1-1.9 1.5Z'
+                : 'M3.5 16.5v-10a2 2 0 0 1 2-2H10l2 2h6.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z'} />
+            </svg>
             <span>{group.label}</span>
-            {group.goal && group.goal.status !== 'active' && <small>{group.goal.status === 'paused' ? '已暂停' : '已完成'}</small>}
-          </button>
+            {group.goal.status !== 'active' && <small>{group.goal.status === 'paused' ? '已暂停' : '已完成'}</small>}
+          </button> : <h3 className="conversation-group-label">{group.label}</h3>}
           <ul id={id + '-group-' + group.key} hidden={!open} aria-label={group.label}>{group.items.map(row)}</ul>
         </div>
       }) : <ul>{shown.map(row)}</ul>}

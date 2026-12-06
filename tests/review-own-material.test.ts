@@ -5,7 +5,7 @@ import { createApp } from '../src/app/create-app.js'
 import type { ConversationSnapshot } from '../src/contracts/conversation.js'
 import type { LearningRecord } from '../src/contracts/learning.js'
 import type { MaterialPrompt, ModelClient } from '../src/runtime/model.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 import { sendObjectCommand } from './fixtures/objects.js'
@@ -157,4 +157,69 @@ test('answers record how well a point was recalled, set the next interval, and s
   assert.equal((await record()).remindersEnabled, false)
   assert.equal(((await command({ operation: 'resume_reminders' })).json() as LearningRecord).remindersEnabled, true)
   outcome = undefined
+})
+
+test('topics keep independent schedules while reminders are off', { timeout: 15_000 }, async t => {
+  const user = await createTestUser(pool)
+  t.after(() => removeTestUser(pool, user.id))
+  let time = Date.parse('2026-12-01T08:00:00Z')
+  const model: ModelClient = async ({ messages }) => {
+    const prompt: MaterialPrompt = JSON.parse(messages.at(-1)!.content!)
+    assert.equal(prompt.offerReview, true, 'muting reminders still lets the model prepare a review')
+    const source = prompt.sources[0]!
+    const quote = source.text
+    return { kind: 'text', text: JSON.stringify({
+      blocks: [{ kind: 'text', text: source.text, citations: [{ sourceId: source.id, quote }] }],
+      review: { topic: source.label, question: '原文说了什么？', answer: quote, afterDays: 2, sourceId: source.id, quote },
+    }) }
+  }
+  const server = createApp(pool, model, undefined, undefined, { reviewNow: () => new Date(time) })
+  t.after(() => server.close())
+  const cookie = await login(server, user.email)
+  const phone = await login(server, user.email)
+  const first = randomUUID()
+  const second = randomUUID()
+  const command = (payload: object, session = cookie) =>
+    sendObjectCommand(server, 'review', session, { commandId: randomUUID(), ...payload })
+  const snapshot = async (conversationId: string) =>
+    (await server.inject({ url: '/api/conversations/' + conversationId, headers: { cookie } })).json<ConversationSnapshot>()
+  const topics = async () =>
+    (await server.inject({ url: '/api/reviews', headers: { cookie } })).json<LearningRecord>().topics
+  const send = async (conversationId: string, label: string, text: string) => {
+    const response = await server.inject({ method: 'POST', url: '/api/conversation', headers: { cookie },
+      payload: { conversationId, requestId: randomUUID(), messageText: '请解释这份材料。', materialSelection: { excerpt: { label, text } } } })
+    assert.equal(response.statusCode, 200, response.payload)
+    assert.equal((await readConversationTurn(response.payload, String(response.headers['content-type']))).status, 'complete')
+  }
+
+  await send(first, '潮汐笔记', '同一地点的潮汐每天会有周期性的变化。')
+  assert.equal((await command({ operation: 'stop_reminders' })).statusCode, 200)
+  await send(second, '树木笔记', '树木形成的年轮可以反映当年的生长状况。')
+  const schedule = await topics()
+  assert.equal(schedule.length, 2)
+  const tide = schedule.find(topic => topic.conversationId === first)!
+  const tree = schedule.find(topic => topic.conversationId === second)!
+  assert.ok(tide.nextReviewInvitationId && tree.nextReviewInvitationId)
+  assert.equal(tide.nextReviewAt, tree.nextReviewAt)
+  assert.equal((await command({ operation: 'accept', conversationId: first, reviewInvitationId: tide.nextReviewInvitationId })).statusCode, 409,
+    'a reminder can only be accepted once due')
+  time += 2 * 86_400_000
+  assert.equal((await snapshot(first)).reviewInvitation, undefined)
+  assert.equal((await command({ operation: 'resume_reminders' })).statusCode, 200)
+  assert.equal((await snapshot(first)).reviewInvitation?.reviewInvitationId, tide.nextReviewInvitationId, 'tied deadlines show the older topic first')
+  assert.equal((await command({ operation: 'later', reviewInvitationId: tide.nextReviewInvitationId })).statusCode, 200)
+  assert.equal((await snapshot(first)).reviewInvitation?.reviewInvitationId, tree.nextReviewInvitationId, 'deferring one topic reveals the next')
+
+  const started = await command({ operation: 'start_review', conversationId: first, reviewInvitationId: tide.nextReviewInvitationId }, phone)
+  assert.equal(started.statusCode, 200, started.payload)
+  assert.equal(started.result().conversationId, first)
+  assert.equal((await command({ operation: 'accept', conversationId: first, reviewInvitationId: tree.nextReviewInvitationId })).statusCode, 409,
+    'another topic cannot cover the open question')
+  const repeat = await command({ operation: 'start_review', conversationId: second, reviewInvitationId: tide.nextReviewInvitationId })
+  assert.deepEqual(repeat.result(), started.result(), 'another device lands on the question already opened')
+  assert.equal((await snapshot(second)).turns.filter(turn => turn.kind === 'review_question').length, 0)
+  const stopped = await command({ operation: 'stop_topic', originRequestId: tree.originRequestId })
+  assert.equal(stopped.statusCode, 200, stopped.payload)
+  assert.equal((await snapshot(second)).reviewInvitation, undefined)
+  assert.equal((await topics()).find(topic => topic.originRequestId === tide.originRequestId)?.stopped, false)
 })

@@ -101,7 +101,11 @@ function GoalItem({ goal, busy, run, onDelete, onMoved }: {
       {error && <p role="alert" className="form-error">{error}</p>}
     </div>
     <RowActions label={goal.title + ' 的操作'}>{close => <>
-      <button type="button" disabled={busy} onClick={() => { close(false); setEditing(true) }} aria-label={`修改：${goal.title}`}>修改</button>
+      <button type="button" disabled={busy} onClick={() => {
+        close(false)
+        setEditing(true)
+        requestAnimationFrame(() => item.current?.querySelector('input')?.focus())
+      }} aria-label={`修改：${goal.title}`}>修改</button>
       {statusActions[goal.status].map(action => <button key={action.status} type="button" disabled={busy} aria-label={`${action.label}：${goal.title}`}
         onClick={() => {
           close(false)
@@ -124,6 +128,8 @@ export function LibraryGoals({ userId, onUnauthorized, initial, onChange, query,
   const [deleting, setDeleting] = useState<LearningGoal | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [announcement, setAnnouncement] = useState('')
+  const addDialog = useRef<HTMLDialogElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   const deleted = useRef(false)
   const returnFocus = useRef<HTMLElement | null>(null)
 
@@ -138,10 +144,19 @@ export function LibraryGoals({ userId, onUnauthorized, initial, onChange, query,
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const form = event.currentTarget
+    if (busy) return
     const problem = await guarded({ operation: 'create', ...read(event), status: 'active' })
     setAddError(problem ?? '')
-    if (!problem) form.reset()
+    if (!problem) {
+      setAnnouncement('已添加学习目标。')
+      addDialog.current?.close()
+    }
+  }
+
+  function openAdd() {
+    addDialog.current?.querySelector('form')?.reset()
+    setAddError('')
+    addDialog.current?.showModal()
   }
 
   async function remove() {
@@ -168,25 +183,33 @@ export function LibraryGoals({ userId, onUnauthorized, initial, onChange, query,
       <button type="button" onClick={() => void reload()}>重新读取</button>
     </div>}
     {goals && <>
-      {query && !shown.length && <p className="empty-state">没有找到「{query}」相关的学习目标。</p>}
       {groups.map(group => {
+        const isActive = group.status === 'active'
         const items = shown.filter(goal => goal.status === group.status)
-        if (!items.length && (!group.empty || query)) return null
+        if (!items.length && !isActive) return null
         return <section key={group.status} className="object-group" aria-labelledby={'goals-' + group.status}>
-          <h2 id={'goals-' + group.status}>{group.title}{group.status === 'active' && `（${active}/${activeLearningGoalLimit}）`}</h2>
+          <div className="library-list-heading">
+            <h2 id={'goals-' + group.status}>{group.title}{isActive && `（${active}/${activeLearningGoalLimit}）`}</h2>
+            {isActive && <button ref={addButton} type="button" disabled={busy} onClick={openAdd}>添加目标</button>}
+          </div>
           {items.length ? <ul className="object-list goal-list">{items.map(goal =>
             <GoalItem key={goal.id} goal={goal} busy={busy} run={guarded} onMoved={moved}
               onDelete={(target, actions) => { setDeleteError(''); returnFocus.current = actions; setDeleting(target) }} />)}</ul>
-            : <p className="empty-state">{group.empty}</p>}
+            : !query && <p className="empty-state">{group.empty}</p>}
+          {isActive && query && !shown.length && <p className="empty-state">没有找到「{query}」相关的学习目标。</p>}
         </section>
       })}
-      <section className="object-group" aria-labelledby="goal-add-title">
+      <dialog ref={addDialog} className="memory-dialog library-form-dialog" aria-labelledby="goal-add-title"
+        onCancel={event => { if (busy) event.preventDefault() }} onClose={() => addButton.current?.focus()}>
         <h2 id="goal-add-title">添加目标</h2>
-        <form className="goal-form object-form" onSubmit={event => void add(event)}>
+        <form className="goal-form" onSubmit={event => void add(event)}>
           <GoalFields prefix="goal-new" error={addError} />
-          <div className="form-actions"><button type="submit" className="primary" disabled={busy}>添加目标</button></div>
+          <div className="form-actions">
+            <button type="button" disabled={busy} onClick={() => addDialog.current?.close()}>取消</button>
+            <button type="submit" className="primary" disabled={busy}>{busy ? '正在添加…' : '添加目标'}</button>
+          </div>
         </form>
-      </section>
+      </dialog>
     </>}
     <ConfirmDialog open={!!deleting} title="删除这个目标？" confirmLabel="删除目标" busyLabel="正在删除…" busy={busy} error={deleteError}
       onConfirm={() => void remove()} onClose={() => {

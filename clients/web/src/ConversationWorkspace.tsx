@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { User } from '../../../src/contracts/session'
-import { hasTodayContent, type TodayView } from '../../../src/contracts/today'
-import { request } from './api'
 import { CommandMenu, type Command } from './CommandMenu'
 import { icons } from './icons'
 import { librarySectionLabel } from './LibraryView'
@@ -12,11 +10,9 @@ import { libraryHref, librarySections, searchHref } from './routes'
 import { shortcuts, useShortcuts } from './shortcuts'
 import { useConversationList } from './useConversationList'
 import { conversationHref, useWorkspacePages } from './workspace-pages'
-import { WorkspaceSidebar } from './WorkspaceSidebar'
+import { MobileWorkspaceControls, MobileWorkspaceDrawer, MobileWorkspaceHeader, useNarrowWorkspace, WorkspaceSidebar } from './WorkspaceSidebar'
 
 const sidebarKey = 'human-epochs:sidebar'
-// The narrow layout in styles.css, where the sidebar opens over the page instead of folding into a rail.
-const narrowLayout = '(max-width: 45em)'
 
 // Whether this device keeps the sidebar folded into a rail, remembered across visits like Codex does.
 function useCollapsedSidebar() {
@@ -42,6 +38,7 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   brand: ReactNode
 }) {
   const [navigationOpen, setNavigationOpen] = useState(false)
+  const narrow = useNarrowWorkspace()
   const [collapsed, setCollapsed] = useCollapsedSidebar()
   const [menuOpen, setMenuOpen] = useState(false)
   const { hash, current, navigation, home, conversationId } = useWorkspacePages(user)
@@ -56,6 +53,12 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   const main = useRef<HTMLElement>(null)
   const collapseToggle = useRef<HTMLButtonElement>(null)
   const composerFocus = useRef<string | null>(null)
+
+  useLayoutEffect(() => {
+    if (narrow || !navigationOpen) return
+    setNavigationOpen(false)
+    collapseToggle.current?.focus()
+  }, [narrow, navigationOpen])
 
   useLayoutEffect(() => {
     // Opening the chosen conversation from "#/" is not a navigation of its own, so focus stays where it was.
@@ -77,35 +80,16 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
     void reloadGoals()
   }, [hash, refreshConversations, reloadGoals])
 
-  // Opening the workspace without an address goes to Today when something is waiting there, and otherwise to the most
-  // recent conversation, or a new one when there is none. Only the first visit is diverted: entering through any other
-  // address already counts as having entered.
-  const enteredWorkspace = useRef(!['', '#/'].includes(window.location.hash))
   useEffect(() => {
     if (current !== home || conversationId || !conversations.loaded) return
-    const open = (target: string) => {
-      enteredWorkspace.current = true
-      window.location.replace(target)
-    }
     const recent = conversations.items.find(item => !item.archived)
-    const latest = () => open(conversationHref(recent?.conversationId ?? crypto.randomUUID()))
-    if (enteredWorkspace.current) return latest()
-    // Marked only once the answer arrives, so a cancelled check does not skip Today.
-    const controller = new AbortController()
-    request('/today', { headers: { 'X-User-Id': user.id }, signal: controller.signal })
-      .then(response => response.json() as Promise<TodayView>)
-      .then(view => {
-        if (controller.signal.aborted) return
-        if (hasTodayContent(view)) open('#/today')
-        else latest()
-      }, () => { if (!controller.signal.aborted) latest() })
-    return () => controller.abort()
-  }, [current, home, conversationId, conversations.loaded, conversations.items, user.id])
+    window.location.replace(conversationHref(recent?.conversationId ?? crypto.randomUUID()))
+  }, [current, home, conversationId, conversations.loaded, conversations.items])
 
   function onNavigationClick(event: MouseEvent<HTMLAnchorElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     setNavigationOpen(false)
-    if (event.currentTarget.hash === window.location.hash) main.current?.focus()
+    if (event.currentTarget.hash === window.location.hash) requestAnimationFrame(() => main.current?.focus())
   }
 
   function startConversation() {
@@ -117,13 +101,13 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   }
 
   function toggleSidebar() {
-    if (window.matchMedia(narrowLayout).matches) {
+    if (narrow) {
       setNavigationOpen(open => !open)
       return
     }
     // The rail hides the conversation list, so focus inside it moves to the button that brings the list back.
     const active = document.activeElement
-    if (!collapsed && active?.closest('.sidebar-content') && !active.closest('.sidebar-nav, .sidebar-account')) collapseToggle.current?.focus()
+    if (!collapsed && active?.closest('#workspace-navigation')) collapseToggle.current?.focus()
     setCollapsed(!collapsed)
   }
 
@@ -143,24 +127,32 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
       href: libraryHref(section) })),
     { id: 'account', label: '账号设置', keywords: '名字 密码 邮箱 提醒 下载数据', icon: icons.account, href: '#/account' },
     ...user.canManageAgentSettings ? [{ id: 'settings', label: '运行设置', keywords: '模型', icon: icons.settings, href: '#/settings' }] : [],
-    ...window.matchMedia(narrowLayout).matches ? [] : [{ id: 'sidebar', label: collapsed ? '展开侧栏' : '收起侧栏', icon: icons.sidebar,
+    ...narrow ? [] : [{ id: 'sidebar', label: collapsed ? '展开侧栏' : '收起侧栏', icon: icons.sidebar,
       shortcut: shortcuts.sidebar, run: toggleSidebar }],
   ]
+
+  const mobileControls = { navigationOpen, onNavigationOpen: setNavigationOpen, onStartConversation: startConversation }
+  const sidebarProps = {
+    ...mobileControls, user, brand, hash, home, current, navigation, collapsed, collapseToggle, conversations,
+    goals: goals.view?.goals ?? null, conversationId, onToggleCollapsed: toggleSidebar,
+    onNavigate: onNavigationClick, onSearch: () => setMenuOpen(true), onSignOut, onUnauthorized,
+  }
+  const conversationHeader = narrow && current === home
 
   return (
     <div className={collapsed ? 'workspace has-rail' : 'workspace'}>
       <title>{title + ' · Human Epochs'}</title>
-      <WorkspaceSidebar user={user} brand={brand} hash={hash} home={home} current={current} navigation={navigation}
-        collapsed={collapsed} navigationOpen={navigationOpen} collapseToggle={collapseToggle} conversations={conversations}
-        goals={goals.view?.goals ?? null} conversationId={conversationId} onToggleCollapsed={toggleSidebar}
-        onNavigationOpen={setNavigationOpen} onNavigate={onNavigationClick} onStartConversation={startConversation}
-        onSearch={() => setMenuOpen(true)} onSignOut={onSignOut} onUnauthorized={onUnauthorized} />
+      {narrow ? <>
+        {!conversationHeader && <MobileWorkspaceHeader {...sidebarProps} />}
+        <MobileWorkspaceDrawer {...sidebarProps} />
+      </> : <WorkspaceSidebar {...sidebarProps} />}
       <main ref={main} id="main" tabIndex={-1} className={paneClassName} aria-labelledby={heading.id}>
         <View key={conversationId ?? href} heading={heading} userId={user.id} user={user} onUnauthorized={onUnauthorized}
           onAccountChanged={onAccountChanged} onAccountDeleted={onAccountDeleted}
           conversationId={conversationId} onConversationsChanged={conversations.refresh} onConversationsReplaced={conversations.replace}
           listing={conversations.items.find(item => item.conversationId === conversationId)}
-          focusComposer={!!conversationId && composerFocus.current === conversationId} />
+          focusComposer={!!conversationId && composerFocus.current === conversationId}
+          mobileNavigation={conversationHeader ? <MobileWorkspaceControls {...mobileControls} /> : undefined} />
       </main>
       <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} conversations={conversations.items} goals={goals.view?.goals ?? null}
         commands={commands} onNavigate={onNavigationClick} />

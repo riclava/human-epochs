@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { Pool } from 'pg'
 import { agentSettingsViewSchema } from '../../src/contracts/agent-settings'
 import { createPool } from '../../src/storage/database'
-import { createTestUser, removeTestUser } from '../fixtures/activity'
+import { createTestUser, removeTestUser } from '../fixtures/users'
 import { modelChunk, testModelBaseUrl } from '../fixtures/conversation-stream'
 
 const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
@@ -81,8 +81,14 @@ test('Agent 提议的学习目标可以一键设为目标，并在学习目标�
     await expect(active.locator('.goal-item')).toContainText('目前进展认识了等压线和锋面符号')
     await expect(active.getByRole('button', { name: '看懂天气图 的操作' })).toBeFocused()
 
-    await page.getByLabel('想学会什么').fill('学会弹吉他')
-    await page.getByRole('button', { name: '添加目标' }).click()
+    const addGoalButton = page.getByRole('button', { name: '添加目标' })
+    await addGoalButton.click()
+    const addGoal = page.getByRole('dialog', { name: '添加目标' })
+    await expect(addGoal.getByLabel('想学会什么')).toBeFocused()
+    await addGoal.getByLabel('想学会什么').fill('学会弹吉他')
+    await addGoal.getByRole('button', { name: '添加目标' }).click()
+    await expect(addGoal).toBeHidden()
+    await expect(addGoalButton).toBeFocused()
     await expect(active.locator('.goal-item')).toHaveCount(2)
     await active.getByRole('button', { name: '学会弹吉他 的操作' }).click()
     await active.getByRole('button', { name: '暂停：学会弹吉他' }).click()
@@ -135,9 +141,11 @@ test('对话可以归入学习目标，Agent 提议的进展可以保存，目�
 
     await signIn(page, user.email)
     await page.goto('/#/library/goals')
-    await page.getByLabel('想学会什么').fill('看懂天气图')
-    await page.getByLabel('目前学到哪里（可选）').fill('认识了等压线')
     await page.getByRole('button', { name: '添加目标' }).click()
+    const addGoal = page.getByRole('dialog', { name: '添加目标' })
+    await addGoal.getByLabel('想学会什么').fill('看懂天气图')
+    await addGoal.getByLabel('目前学到哪里（可选）').fill('认识了等压线')
+    await addGoal.getByRole('button', { name: '添加目标' }).click()
     await expect(page.getByText('还没有对话归入这个目标。')).toBeVisible()
 
     await page.getByRole('link', { name: 'Human Epochs 对话' }).click()
@@ -145,10 +153,18 @@ test('对话可以归入学习目标，Agent 提议的进展可以保存，目�
     await page.getByRole('textbox', { name: '对话消息' }).fill('冷锋过境时气温怎么变？')
     await page.getByRole('button', { name: '发送消息' }).click()
     await expect(log(page)).toContainText('气压上升')
-    const picker = page.getByRole('combobox', { name: '学习目标' })
+    const actions = page.getByRole('button', { name: '这个对话的操作' })
+    await actions.press('Enter')
+    await page.getByRole('button', { name: '归入学习目标' }).press('Enter')
+    const goalDialog = page.getByRole('dialog', { name: '归入学习目标' })
+    const picker = goalDialog.getByRole('combobox', { name: '学习目标' })
+    await expect(picker).toBeFocused()
     await expect(picker).toHaveValue('')
     await picker.selectOption({ label: '看懂天气图' })
-    await expect(picker).not.toHaveValue('')
+    await goalDialog.getByRole('button', { name: '保存' }).click()
+    await expect(actions).toBeFocused()
+    const currentGoal = page.getByRole('main').getByText('学习目标 · 看懂天气图', { exact: true })
+    await expect(currentGoal).toBeVisible()
 
     await page.getByRole('textbox', { name: '对话消息' }).fill('所以冷锋过境后气温下降，对吗？')
     await page.getByRole('button', { name: '发送消息' }).click()
@@ -163,7 +179,7 @@ test('对话可以归入学习目标，Agent 提议的进展可以保存，目�
     await expect(goal).toContainText('目前进展我能说出冷锋过境时气温和气压的变化')
     await expect(goal).toContainText('1 个对话')
     await goal.getByRole('link', { name: '冷锋过境时气温怎么变？' }).click()
-    await expect(page.getByRole('combobox', { name: '学习目标' })).not.toHaveValue('')
+    await expect(currentGoal).toBeVisible()
   } finally {
     provider.close()
     provider.closeAllConnections()

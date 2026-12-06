@@ -6,7 +6,7 @@ import type { ConversationSnapshot } from '../src/contracts/conversation.js'
 import type { LearningRecord } from '../src/contracts/learning.js'
 import type { LearningGoalList } from '../src/contracts/learning-goal.js'
 import type { MaterialPrompt, ModelClient } from '../src/runtime/model.js'
-import { createTestUser, removeTestUser } from './fixtures/activity.js'
+import { createTestUser, removeTestUser } from './fixtures/users.js'
 import { readConversationTurn } from './fixtures/conversation-stream.js'
 import { login, useTestDatabase } from './fixtures/test-database.js'
 
