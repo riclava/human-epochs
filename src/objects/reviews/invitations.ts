@@ -8,6 +8,7 @@ interface StoredReviewInvitation {
   originRequestId: string;
   proposal: ReviewProposal;
   dueAt: Date;
+  scheduleRevision: number;
   scheduled: boolean;
   manual: boolean;
   questionRequestId: string | null;
@@ -20,7 +21,7 @@ interface StoredReviewInvitation {
 
 const reviewRows = `
   SELECT r.id AS "reviewInvitationId", r.origin_request_id AS "originRequestId", r.proposal,
-    r.due_at AS "dueAt", r.scheduled, r.manual,
+    r.due_at AS "dueAt", r.schedule_revision AS "scheduleRevision", r.scheduled, r.manual,
     r.question_request_id AS "questionRequestId", question.conversation_id AS "questionConversationId",
     (r.hint_claimed_at IS NOT NULL) AS "hintClaimed", origin.material_context->>'discussionVersion' AS "discussionVersion",
     origin.material_context->'sources' AS sources, conversation.title AS "conversationTitle"
@@ -101,23 +102,17 @@ export async function scheduleReviewInvitation(
   `, [userId, evidenceId, originRequestId, dueAt, proposal, scheduled]);
 }
 
-// Reschedule proposals among these blocks that the user confirmed. The confirming command names the proposal in its
-// receipt, so every device marks it as done.
-export async function readConfirmedReschedules(db: PoolClient, userId: string, blockIds: string[]) {
-  const { rows } = await db.query<{ blockId: string }>(`
-    SELECT result->>'proposalBlockId' AS "blockId" FROM command_receipts
-    WHERE user_id = $1 AND object_type = 'review' AND result ? 'proposalBlockId' AND result->>'proposalBlockId' = ANY($2::text[])
-  `, [userId, blockIds]);
-  return rows.map(row => row.blockId);
-}
-
 type ReviewQuestion = { questionRequestId: string; conversationId: string };
+type ReviewAnswer = { operation: "later" } | {
+  operation: "accept" | "start_review";
+  question: ReviewQuestion;
+  publishQuestion: (question: string) => Promise<boolean | "invalid_location">;
+};
 
 // A reminder can be deferred or accepted when due. The user can also explicitly start a scheduled review early.
 export async function answerReviewInvitation(
-  db: PoolClient, userId: string, reviewInvitationId: string, now: Date,
-  action: { operation: "later" } | { operation: "accept" | "start_review"; question: ReviewQuestion; publishQuestion: (question: string) => Promise<boolean> },
-): Promise<"missing" | "conflict" | ReviewQuestion | null> {
+  db: PoolClient, userId: string, reviewInvitationId: string, now: Date, action: ReviewAnswer,
+): Promise<"missing" | "conflict" | "invalid_location" | ReviewQuestion | null> {
   const params = [userId, reviewInvitationId];
   const { rows: [invitation] } = await db.query<StoredReviewInvitation>(reviewRows + `
     AND r.id = $2`, params);
@@ -131,10 +126,13 @@ export async function answerReviewInvitation(
   }
   if (action.operation !== "start_review" && invitation.dueAt > now) return "conflict";
   if (action.operation === "later") {
-    await db.query("UPDATE review_invitations SET due_at = $3 WHERE user_id = $1 AND id = $2", [...params, new Date(now.getTime() + 86_400_000)]);
+    await db.query(`
+      UPDATE review_invitations SET due_at = $3, schedule_revision = schedule_revision + 1 WHERE user_id = $1 AND id = $2
+    `, [...params, new Date(now.getTime() + 86_400_000)]);
     return null;
   }
-  if (!await action.publishQuestion(invitation.proposal.question)) return "conflict";
+  const published = await action.publishQuestion(invitation.proposal.question);
+  if (published !== true) return published === false ? "conflict" : published;
   await db.query("UPDATE review_invitations SET question_request_id = $3 WHERE user_id = $1 AND id = $2", [...params, action.question.questionRequestId]);
   return action.question;
 }
@@ -172,24 +170,10 @@ export async function claimReviewHint(db: PoolClient, userId: string, reviewInvi
   return claimed.rowCount === 1;
 }
 
-// Moves a review that has not been asked yet to a new due time, and returns the old one. A moved review is announced
-// again when it falls due.
-export async function moveReviewInvitation(db: PoolClient, userId: string, reviewInvitationId: string, dueAt: Date, expected?: Date) {
-  const { rows: [review] } = await db.query<{ dueAt: Date }>(`
-    SELECT due_at AS "dueAt" FROM review_invitations
-    WHERE user_id = $1 AND id = $2 AND scheduled AND question_request_id IS NULL AND NOT cancelled FOR UPDATE
-  `, [userId, reviewInvitationId]);
-  if (!review || (expected && review.dueAt.getTime() !== expected.getTime())) return null;
-  if (!(await readReviewInvitations(db, userId, [reviewInvitationId])).length) return null;
-  await db.query(`UPDATE review_invitations SET due_at = $3, notified_at = NULL WHERE user_id = $1 AND id = $2`,
-    [userId, reviewInvitationId, dueAt]);
-  return { before: review.dueAt };
-}
-
-// The earliest waiting review, due or not, which the Agent may offer to move.
-export async function readPendingReview(db: PoolClient, userId: string) {
+// Reviews the user can move, in due-date order. Each revision identifies the schedule seen by the model.
+export async function readPendingReviews(db: PoolClient, userId: string) {
   const { rows } = await db.query<StoredReviewInvitation>(reviewRows + `
     AND r.scheduled AND r.question_request_id IS NULL ORDER BY r.due_at, origin.position, r.id`, [userId]);
-  const review = rows.find(sourceAvailable);
-  return review && { reviewInvitationId: review.reviewInvitationId, topic: review.proposal.topic, dueAt: review.dueAt };
+  return rows.filter(sourceAvailable).map(({ reviewInvitationId, proposal, dueAt, scheduleRevision }) =>
+    ({ reviewInvitationId, topic: proposal.topic, dueAt, scheduleRevision }));
 }

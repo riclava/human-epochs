@@ -98,7 +98,7 @@ test('Agent 提议的学习目标可以一键设为目标，并在学习目标�
 
     await active.getByRole('button', { name: '看懂天气图 的操作' }).click()
     await active.getByRole('button', { name: '删除：看懂天气图' }).click()
-    const confirm = page.getByRole('dialog', { name: '删除这个目标？' })
+    const confirm = page.getByRole('alertdialog', { name: '删除这个目标？' })
     await confirm.getByRole('button', { name: '删除目标' }).click()
     await expect(confirm).toBeHidden()
     await expect(active).toContainText('还没有进行中的目标。')

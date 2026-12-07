@@ -13,7 +13,7 @@ test('a command fingerprint covers nested content and ignores key order and the 
   const reordered = { proposal: { blockId: first.proposal.blockId, requestId: first.proposal.requestId }, status: first.status,
     progress: first.progress, motivation: first.motivation, title: first.title, operation: first.operation, commandId: randomUUID() }
   assert.equal(commandFingerprint('goal', reordered), commandFingerprint('goal', first))
-  assert.notEqual(commandFingerprint('delegation', first), commandFingerprint('goal', first), 'the object type is part of the content')
+  assert.notEqual(commandFingerprint('review', first), commandFingerprint('goal', first), 'the object type is part of the content')
 })
 
 test('the Web reuses a command ID while the same content is retried, and only until it gets an answer', () => {

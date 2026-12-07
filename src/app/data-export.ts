@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { conversationContentText, type ConversationContent } from "../contracts/conversation.js";
+import { readProjects } from "../objects/projects/projects.js";
 import { inTransaction } from "../storage/transaction.js";
 
 // Everything the user wrote or kept, in one readable file. Internal bookkeeping (sessions, receipts, background jobs,
@@ -13,8 +14,11 @@ type Turn = {
 };
 
 async function conversations(db: PoolClient, userId: string) {
-  const { rows: list } = await db.query<{ id: string; title: string; createdAt: Date; updatedAt: Date; pinnedAt: Date | null; archivedAt: Date | null }>(`
-    SELECT id, title, created_at AS "createdAt", updated_at AS "updatedAt", pinned_at AS "pinnedAt", archived_at AS "archivedAt"
+  const { rows: list } = await db.query<{
+    id: string; title: string; createdAt: Date; updatedAt: Date; pinnedAt: Date | null; archivedAt: Date | null; locationId: string | null;
+  }>(`
+    SELECT id, title, created_at AS "createdAt", updated_at AS "updatedAt", pinned_at AS "pinnedAt", archived_at AS "archivedAt",
+      location_id AS "locationId"
     FROM conversations WHERE user_id = $1 ORDER BY created_at, id
   `, [userId]);
   const { rows: turns } = await db.query<Turn>(`
@@ -82,20 +86,13 @@ export function exportUserData(pool: Pool, userId: string, now = () => new Date(
       SELECT id, title, motivation, progress, status, created_at AS "createdAt", updated_at AS "updatedAt"
       FROM learning_goals WHERE user_id = $1 ORDER BY created_at, id
     `, [userId]);
-    // Grants and what was done under them; the objects themselves are exported with goals, memories and reviews.
-    const { rows: delegations } = await db.query(`
-      SELECT d.id, d.action, d.goal_id AS "goalId", d.memory_kinds AS "memoryKinds", d.expires_at AS "expiresAt",
-        d.max_uses AS "maxUses", d.uses, d.revoked_at AS "revokedAt", d.created_at AS "createdAt",
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('action', e.action, 'requestId', e.request_id, 'executedAt', e.executed_at,
-          'undoneAt', e.undone_at) ORDER BY e.executed_at) FROM delegation_executions e
-          WHERE e.user_id = d.user_id AND e.delegation_id = d.id), '[]') AS executions
-      FROM delegations d WHERE d.user_id = $1 ORDER BY d.created_at, d.id
-    `, [userId]);
+    const { locations: projectLocations } = await readProjects(db, userId);
     return {
       format: exportFormat.name, version: exportFormat.version, exportedAt: now().toISOString(),
       account,
       conversations: await conversations(db, userId),
-      materials, memories, goals, delegations,
+      projectLocations,
+      materials, memories, goals,
       reviews: await reviews(db, userId),
     };
   });

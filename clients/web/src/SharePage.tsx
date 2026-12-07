@@ -6,6 +6,8 @@ import { conversationHref, shareRoute } from './routes'
 import { useHash } from './use-hash'
 import { firstWebAddress, readWebPage, siteName, WebPageReadError } from './web-page-client'
 import type { WorkspacePageProps } from './workspace-pages'
+import { Button, Link } from './ui/controls'
+import { Box, Description, DescriptionList, Header, Heading, Inline, Paragraph, SmallText, Strong, Term } from './ui/elements'
 
 const count = (value: number) => value.toLocaleString('zh-CN')
 
@@ -65,24 +67,24 @@ export function SharePage({ userId, onUnauthorized, heading }: WorkspacePageProp
     open({ label: attachmentLabel(text, title), text })
   }
 
-  return <div className="settings-content share-page">
-    <header className="settings-heading">
-      <h1 id={heading.id} tabIndex={-1}>带入对话</h1>
-      <p>分享来的内容会作为原文放进一段新对话，你写好问题后再发送。</p>
-    </header>
-    {!url && !text ? <p className="learning-empty">没有收到可以带入的网页或文字。请在其他应用里重新分享，或直接开始对话。</p>
-      : <dl className="share-items">
-        {url && <><dt>网页</dt><dd>{title && <strong>{title}</strong>}<span>{siteName(url)}</span><small>{url}</small></dd></>}
-        {text && <><dt>文字</dt><dd><p>{text.length > 280 ? text.slice(0, 280) + '…' : text}</p><small>{count(text.length)} 字</small></dd></>}
-      </dl>}
-    <p className="share-status" role="status">{busy ? '正在读取网页，最多需要 15 秒…' : ''}</p>
-    {error && <p ref={errorRef} tabIndex={-1} role="alert" className="form-error">{error}</p>}
-    <div className="memory-actions">
-      {url && <button type="button" className="primary" disabled={busy} onClick={() => void bringPage()}>
-        {busy ? '正在读取…' : '读取网页，带入新对话'}</button>}
-      {text && <button type="button" className={url ? undefined : 'primary'} disabled={busy} onClick={bringText}>
-        {url ? '只带入文字' : '带入新对话'}</button>}
-      <a className="button-link" href="#/">不带入，去对话</a>
-    </div>
-  </div>
+  return <Box className="settings-content share-page">
+    <Header className="settings-heading">
+      <Heading level={1} id={heading.id} tabIndex={-1}>带入对话</Heading>
+      <Paragraph>分享来的内容会作为原文放进一段新对话，你写好问题后再发送。</Paragraph>
+    </Header>
+    {!url && !text ? <Paragraph className="learning-empty">没有收到可以带入的网页或文字。请在其他应用里重新分享，或直接开始对话。</Paragraph>
+      : <DescriptionList className="share-items">
+        {url && <><Term>网页</Term><Description>{title && <Strong>{title}</Strong>}<Inline>{siteName(url)}</Inline><SmallText>{url}</SmallText></Description></>}
+        {text && <><Term>文字</Term><Description><Paragraph>{text.length > 280 ? text.slice(0, 280) + '…' : text}</Paragraph><SmallText>{count(text.length)} 字</SmallText></Description></>}
+      </DescriptionList>}
+    <Paragraph className="share-status" role="status">{busy ? '正在读取网页，最多需要 15 秒…' : ''}</Paragraph>
+    {error && <Paragraph ref={errorRef} tabIndex={-1} role="alert" className="form-error">{error}</Paragraph>}
+    <Box className="memory-actions">
+      {url && <Button type="button" className="primary" disabled={busy} onClick={() => void bringPage()}>
+        {busy ? '正在读取…' : '读取网页，带入新对话'}</Button>}
+      {text && <Button type="button" className={url ? undefined : 'primary'} disabled={busy} onClick={bringText}>
+        {url ? '只带入文字' : '带入新对话'}</Button>}
+      <Link className="button-link" href="#/">不带入，去对话</Link>
+    </Box>
+  </Box>
 }

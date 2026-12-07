@@ -1,5 +1,8 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
+import type { ProjectLocation } from "../contracts/project.js";
 import { searchTermLimit, type SearchMatch, type SearchResponse, type SearchResult } from "../contracts/search.js";
+import { readProjects } from "../objects/projects/projects.js";
+import { inTransaction } from "../storage/transaction.js";
 
 const conversationLimit = 20;
 const matchesPerConversation = 3;
@@ -41,17 +44,28 @@ function matchedField(message: string, reply: string, terms: readonly string[]):
   return found(message, terms) >= found(reply, terms) ? "message" : "reply";
 }
 
-// Searches the user's own conversations: titles, their messages and the text of published replies. Words are matched
-// literally, so Chinese works without word splitting; a user's history is small enough to scan.
-export async function searchConversations(pool: Pool, userId: string, query: string): Promise<SearchResponse> {
+type SearchConversation = { id: string; title: string; updatedAt: Date; locationId: string | null };
+type SearchTurn = SearchConversation & { requestId: string; message: string | null; reply: string | null };
+
+function locationPath(locations: Map<string, ProjectLocation>, locationId: string | null) {
+  const names: string[] = [];
+  let location = locationId ? locations.get(locationId) : undefined;
+  while (location) {
+    names.push(location.name);
+    location = location.parentId ? locations.get(location.parentId) : undefined;
+  }
+  return names.reverse();
+}
+
+async function searchSnapshot(db: PoolClient, userId: string, query: string): Promise<SearchResponse> {
   const terms = searchTerms(query);
   const patterns = terms.map(likePattern);
-  const { rows: titles } = await pool.query<{ id: string; title: string; updatedAt: Date }>(`
-    SELECT id, title, updated_at AS "updatedAt" FROM conversations
+  const { rows: titles } = await db.query<SearchConversation>(`
+    SELECT id, title, updated_at AS "updatedAt", location_id AS "locationId" FROM conversations
     WHERE user_id = $1 AND title ILIKE ALL ($2::text[]) ORDER BY updated_at DESC, id LIMIT ${conversationLimit + 1}
   `, [userId, patterns]);
-  const { rows: turns } = await pool.query<{ id: string; title: string; updatedAt: Date; requestId: string; message: string | null; reply: string | null }>(`
-    SELECT c.id, c.title, c.updated_at AS "updatedAt", t.request_id AS "requestId", t.message, t.reply
+  const { rows: turns } = await db.query<SearchTurn>(`
+    SELECT c.id, c.title, c.updated_at AS "updatedAt", c.location_id AS "locationId", t.request_id AS "requestId", t.message, t.reply
     FROM conversations c
     JOIN LATERAL (
       SELECT request_id, position, message_text AS message, (
@@ -63,10 +77,14 @@ export async function searchConversations(pool: Pool, userId: string, query: str
     ORDER BY c.updated_at DESC, c.id, t.position DESC LIMIT 400
   `, [userId, patterns]);
 
+  const locations = titles.some(row => row.locationId) || turns.some(row => row.locationId)
+    ? new Map((await readProjects(db, userId)).locations.map(location => [location.id, location])) : new Map<string, ProjectLocation>();
   const results = new Map<string, SearchResult>();
-  const resultFor = (row: { id: string; title: string; updatedAt: Date }) => {
+  const resultFor = (row: SearchConversation) => {
     let result = results.get(row.id);
-    if (!result) results.set(row.id, result = { conversationId: row.id, title: row.title, updatedAt: row.updatedAt.toISOString(), matches: [] });
+    if (!result) results.set(row.id, result = {
+      conversationId: row.id, title: row.title, updatedAt: row.updatedAt.toISOString(), locationPath: locationPath(locations, row.locationId), matches: [],
+    });
     return result;
   };
   for (const row of titles) resultFor(row).matches.push({ requestId: null, field: "title", ...snippetOf(row.title, terms) });
@@ -78,4 +96,12 @@ export async function searchConversations(pool: Pool, userId: string, query: str
   }
   const ordered = [...results.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.conversationId.localeCompare(b.conversationId));
   return { query, results: ordered.slice(0, conversationLimit), truncated: ordered.length > conversationLimit };
+}
+
+// Search matches and their paths come from one snapshot, including when another device moves a conversation.
+export function searchConversations(pool: Pool, userId: string, query: string): Promise<SearchResponse> {
+  return inTransaction(pool, async db => {
+    await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+    return searchSnapshot(db, userId, query);
+  });
 }

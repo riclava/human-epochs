@@ -41,7 +41,7 @@ export function createApp(
   }, { logger, trustProxy, production });
   if (backgroundJobs) attachBackgroundWorker(app, [
     { name: "conversation summary", run: signal => processNextSummary(pool, settings.execution, signal) },
-    { name: "memory extraction", run: signal => processNextMemoryExtraction(pool, settings.execution, signal, undefined, now) },
+    { name: "memory extraction", run: signal => processNextMemoryExtraction(pool, settings.execution, signal) },
     ...(push ? [{ name: "review reminder", run: (signal: AbortSignal) => processNextPushReminder(pool, push, now, signal) }] : []),
   ]);
   return app;

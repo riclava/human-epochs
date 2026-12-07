@@ -3,6 +3,8 @@ import type { FormEvent, ReactNode } from 'react'
 import { HttpError, request } from './api'
 import { ForgotPasswordForm } from './AccountRecovery'
 import { SignUpForm } from './SignUpForm'
+import { Button, Details, Form, Input, Label, Summary } from './ui/controls'
+import { Code, Heading, Main, PageTitle, Paragraph, Section } from './ui/elements'
 
 const loginErrors = {
   credentials: '邮箱或密码有误。请核对后再登录。',
@@ -38,26 +40,26 @@ export function LoginPage({ onSuccess, notice }: { onSuccess: () => void; notice
   }
 
   return (
-    <main id="main" className="login-page">
-      <title>{modeTitles[mode] + ' · Throughline'}</title>
-      <section className="login-form-panel" aria-labelledby="login-title">
+    <Main id="main" className="login-page">
+      <PageTitle>{modeTitles[mode] + ' · Throughline'}</PageTitle>
+      <Section className="login-form-panel" aria-labelledby="login-title">
         {mode === 'sign-up' ? <SignUpForm onSuccess={onSuccess} onSignIn={backToSignIn} />
           : mode === 'forgot' ? <ForgotPasswordForm onSignIn={backToSignIn} />
           : <SignInForm onSuccess={onSuccess} notice={notice} switchTo={<>
-            {offers.passwordReset && <p className="login-switch">
-              <button ref={forgotButton} type="button" className="link-button" onClick={() => setMode('forgot')}>忘记密码？</button></p>}
-            {offers.open && <p className="login-switch">还没有账号？
-              <button ref={signUpButton} type="button" className="link-button" onClick={() => setMode('sign-up')}>注册</button></p>}
+            {offers.passwordReset && <Paragraph className="login-switch">
+              <Button ref={forgotButton} type="button" className="link-button" onClick={() => setMode('forgot')}>忘记密码？</Button></Paragraph>}
+            {offers.open && <Paragraph className="login-switch">还没有账号？
+              <Button ref={signUpButton} type="button" className="link-button" onClick={() => setMode('sign-up')}>注册</Button></Paragraph>}
           </>} />}
         {import.meta.env.DEV && mode === 'sign-in' && (
-          <details className="dev-accounts">
-            <summary>开发体验账号</summary>
-            <p>邮箱 <code>alice@example.test</code> 或 <code>bob@example.test</code></p>
-            <p>密码 <code>Throughline-demo-1!</code></p>
-          </details>
+          <Details className="dev-accounts">
+            <Summary>开发体验账号</Summary>
+            <Paragraph>邮箱 <Code>alice@example.test</Code> 或 <Code>bob@example.test</Code></Paragraph>
+            <Paragraph>密码 <Code>Throughline-demo-1!</Code></Paragraph>
+          </Details>
         )}
-      </section>
-    </main>
+      </Section>
+    </Main>
   )
 }
 
@@ -99,19 +101,19 @@ function SignInForm({ onSuccess, notice, switchTo }: { onSuccess: () => void; no
     }
   }
   return (
-    <form onSubmit={submit} onChange={() => setError(null)} aria-busy={pending}>
-      <h1 id="login-title" ref={title} tabIndex={-1} aria-describedby={notice ? 'login-intro' : undefined}>登录</h1>
-      {notice && <p className="form-intro" id="login-intro">{notice}</p>}
-      <label htmlFor="email">邮箱</label>
-      <input ref={email} type="email" id="email" name="email" required autoComplete="username" maxLength={254}
+    <Form onSubmit={submit} onChange={() => setError(null)} aria-busy={pending}>
+      <Heading level={1} id="login-title" ref={title} tabIndex={-1} aria-describedby={notice ? 'login-intro' : undefined}>登录</Heading>
+      {notice && <Paragraph className="form-intro" id="login-intro">{notice}</Paragraph>}
+      <Label htmlFor="email">邮箱</Label>
+      <Input ref={email} type="email" id="email" name="email" required autoComplete="username" maxLength={254}
         placeholder="name@example.com" readOnly={pending}
         aria-invalid={fieldError || undefined} aria-describedby={fieldError ? 'login-error' : undefined} />
-      <label htmlFor="password">密码</label>
-      <input type="password" id="password" name="password" required autoComplete="current-password" maxLength={1024}
+      <Label htmlFor="password">密码</Label>
+      <Input type="password" id="password" name="password" required autoComplete="current-password" maxLength={1024}
         readOnly={pending} aria-invalid={fieldError || undefined} aria-describedby={fieldError ? 'login-error' : undefined} />
-      {error && <p id="login-error" className="form-error" role="alert">{loginErrors[error]}</p>}
-      <button ref={submitButton} type="submit" className="primary" disabled={pending}>{pending ? '正在登录…' : '进入对话'}</button>
+      {error && <Paragraph id="login-error" className="form-error" role="alert">{loginErrors[error]}</Paragraph>}
+      <Button ref={submitButton} type="submit" className="primary" disabled={pending}>{pending ? '正在登录…' : '进入对话'}</Button>
       {switchTo}
-    </form>
+    </Form>
   )
 }

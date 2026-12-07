@@ -1,83 +1,37 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import type { ReactNode, RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Button } from './ui/controls'
+import { Box } from './ui/elements'
+import { ActionPopover } from './ui/overlays'
 
-// Closes an open popover on Escape, returning focus to its button, and on a press outside it. Escape is caught before
-// it reaches anything else, so closing a popover inside the open navigation does not close the navigation too.
-export function useDismiss(open: boolean, close: (restoreFocus: boolean) => void, inside: RefObject<HTMLElement | null>[]) {
-  const regions = useRef(inside)
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      close(true)
-    }
-    const onPointer = (event: PointerEvent) => {
-      if (!regions.current.some(ref => ref.current?.contains(event.target as Node))) close(false)
-    }
-    document.addEventListener('keydown', onKey, true)
-    document.addEventListener('pointerdown', onPointer, true)
-    return () => {
-      document.removeEventListener('keydown', onKey, true)
-      document.removeEventListener('pointerdown', onPointer, true)
-    }
-  }, [open, close])
-}
+export { ConfirmDialog } from './ui/overlays'
 
-export const moreIcon = <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+const moreIcon = <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
   <circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" />
 </svg>
 
-// A "⋯" button with a light-dismiss popover that stays above scrolling lists. Its buttons and links follow the
-// opener in the tab order. Actions moving to a dialog or form pass `false` and set focus there.
+// These links and actions stay in normal Tab order. Actions moving to a dialog or form
+// pass false and let the next interaction place focus.
 export function RowActions({ label, children }: { label: string; children: (close: (restoreFocus?: boolean) => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
-  const id = useId()
   const toggle = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
+  const handoff = useRef(false)
+
   function close(restoreFocus = true) {
-    panel.current?.hidePopover()
+    handoff.current = true
+    setOpen(false)
     if (restoreFocus) toggle.current?.focus()
   }
-  return <div className="row-actions">
-    <button ref={toggle} type="button" className="row-actions-toggle quiet" aria-label={label} aria-expanded={open} aria-controls={id}
-      popoverTarget={id}>{moreIcon}</button>
-    <div ref={panel} id={id} className="row-actions-panel" popover="auto"
-      onToggle={event => setOpen(event.currentTarget.matches(':popover-open'))}>{children(close)}</div>
-  </div>
-}
 
-// Asks before an action that cannot be undone. The title names the action and the object, the body says what is lost,
-// and the confirming button repeats the action. Closing returns focus through `onClose`.
-export function ConfirmDialog({ open, title, children, confirmLabel, busyLabel, busy, error, onConfirm, onClose }: {
-  open: boolean
-  title: string
-  children: ReactNode
-  confirmLabel: string
-  busyLabel: string
-  busy: boolean
-  error?: string
-  onConfirm: () => void
-  onClose: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const id = useId()
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    if (open && !element.open) element.showModal()
-    if (!open && element.open) element.close()
-  }, [open])
-  return <dialog ref={dialog} className="memory-dialog" aria-labelledby={id}
-    onCancel={event => { if (busy) event.preventDefault() }} onClose={onClose}>
-    <h2 id={id}>{title}</h2>
-    {children}
-    {error && <p role="alert" className="form-error">{error}</p>}
-    <div className="memory-actions">
-      <button type="button" autoFocus disabled={busy} onClick={() => dialog.current?.close()}>取消</button>
-      <button type="button" className="danger" disabled={busy} onClick={onConfirm}>{busy ? busyLabel : confirmLabel}</button>
-    </div>
-  </dialog>
+  return <Box className="row-actions">
+    <ActionPopover open={open} onOpenChange={next => {
+      if (next) handoff.current = false
+      setOpen(next)
+    }} className="row-actions-panel" finalFocus={() => !handoff.current}
+      trigger={<Button ref={toggle} type="button" className="row-actions-toggle quiet" aria-label={label}>{moreIcon}</Button>}>
+      {children(close)}
+    </ActionPopover>
+  </Box>
 }
 
 // Whether a piece of text matches a library search. Every word must appear, ignoring case.

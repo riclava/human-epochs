@@ -349,6 +349,8 @@ test('the model form stores a write-only key bound to its URL and the retired se
 
   const save = (command: SaveAgentSettingsRequest, cookie = owner) => server.inject({ method: 'PUT', url, headers: { cookie }, payload: command })
   const command = { expectedRevision: initial.revision, settings: { ...initial.settings, maxOutputTokens: 4_096 }, connection }
+  const malformed = await save({ ...command, connection: { ...connection, baseUrl: 'invalid-address' } })
+  assert.equal(malformed.statusCode, 400)
   const denied = await save(command)
   assert.equal(denied.statusCode, 400)
   assert.equal(denied.json().field, 'apiKey')
@@ -408,9 +410,13 @@ test('login verifies credentials; logout and expiry revoke session access', asyn
 
 test('retired domain routes and table names are unavailable', async () => {
   const cookie = await login()
-  for (const path of ['/api/chat', '/api/activities', '/api/memories', '/api/learning-record']) {
+  for (const path of ['/api/chat', '/api/activities', '/api/memories', '/api/learning-record', '/api/delegations']) {
     assert.equal((await app.inject({ url: path, headers: { cookie } })).statusCode, 404, path)
   }
+  assert.equal((await app.inject({ method: 'POST', url: '/api/delegations/commands', headers: { cookie }, payload: {} })).statusCode, 404)
+  const library = await app.inject({ url: '/api/library', headers: { cookie } })
+  assert.equal(library.statusCode, 200)
+  assert.deepEqual(Object.keys(library.json()).sort(), ['conversation', 'goal', 'material', 'memory', 'project', 'review'])
   const { rows } = await pool.query<{ relation: string | null }>(`
     SELECT to_regclass('public.' || name)::text AS relation
     FROM unnest($1::text[]) AS retired(name)
@@ -419,7 +425,7 @@ test('retired domain routes and table names are unavailable', async () => {
     'activities', 'activity_conversation_turns', 'discussion_activities', 'course_versions',
     'discussion_practices', 'review_command_receipts', 'memory_command_receipts', 'activity_hint_receipts',
     'conversation_command_receipts', 'review_invitation_command_receipts', 'personal_memory_command_receipts',
-    'learning_goal_command_receipts', 'delegation_command_receipts',
+    'learning_goal_command_receipts', 'delegation_command_receipts', 'delegations', 'delegation_executions',
   ]])
   assert.ok(rows.every(row => row.relation === null))
 })

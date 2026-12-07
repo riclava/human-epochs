@@ -144,29 +144,3 @@ export const goalObject: ObjectDefinition<'goal', GoalRefusal> = {
     return refusal ?? { objectId: command.operation === 'create' ? command.commandId : command.id, result: null }
   },
 }
-
-// Progress written for the user under a delegation. Only an active goal changes, and only when the text differs; the
-// previous progress is returned so the change can be undone.
-export async function applyGoalProgress(db: PoolClient, userId: string, goalId: string, progress: string) {
-  const { rows: [goal] } = await db.query<{ progress: string }>(`
-    SELECT progress FROM learning_goals WHERE user_id = $1 AND id = $2 AND status = 'active' FOR UPDATE
-  `, [userId, goalId])
-  if (!goal || goal.progress === progress) return null
-  await writeProgress(db, userId, goalId, progress)
-  return { before: goal.progress }
-}
-
-// Puts the earlier progress back, unless the goal's progress changed again since.
-export async function restoreGoalProgress(db: PoolClient, userId: string, goalId: string, expected: string, previous: string) {
-  const { rows: [goal] } = await db.query<{ progress: string }>(
-    'SELECT progress FROM learning_goals WHERE user_id = $1 AND id = $2 FOR UPDATE', [userId, goalId])
-  if (goal?.progress !== expected) return false
-  await writeProgress(db, userId, goalId, previous)
-  return true
-}
-
-async function writeProgress(db: PoolClient, userId: string, goalId: string, progress: string) {
-  await db.query(`
-    UPDATE learning_goals SET progress = $3, revision = revision + 1, updated_at = clock_timestamp() WHERE user_id = $1 AND id = $2
-  `, [userId, goalId, progress])
-}

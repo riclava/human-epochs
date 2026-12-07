@@ -6,6 +6,8 @@ import type { LibrarySectionProps } from './LibraryView'
 import { useObject, type Unsent } from './objects-client'
 import { conversationHref } from './routes'
 import { ConfirmDialog, formatDay, matchesQuery, RowActions } from './ui'
+import { Button, Form, Input, Label, Link, NativeOption, NativeSelect } from './ui/controls'
+import { Box, ListItem, Paragraph, Quote, UnorderedList } from './ui/elements'
 
 type Editing = { conversationId: string; field: 'title' | 'goal' }
 
@@ -53,58 +55,58 @@ export function LibraryConversations({ userId, onUnauthorized, initial, onChange
   }
 
   const shown = view?.conversations.filter(item => matchesQuery(query, item.title, item.goalId && goalTitles.get(item.goalId))) ?? []
-  return <div>
-    <p role="status" className="sr-only">{status}</p>
-    {failure && !deleting && <p role="alert" className="form-error">{failure}</p>}
-    {loadError && <div className="notice notice-error">
-      <p role="alert">暂时无法读取对话。请检查网络连接后重试。</p>
-      <button type="button" onClick={() => void reload()}>重新读取</button>
-    </div>}
-    {view && !view.conversations.length && <div className="empty-state"><p className="empty-state-title">还没有对话</p>
-      <p>发出第一条消息后，对话会出现在这里。</p><a className="button-link primary-link" href="#/">开始一段对话</a></div>}
-    {view && view.conversations.length > 0 && !shown.length && <p className="empty-state">没有找到「{query}」相关的对话。</p>}
-    {shown.length > 0 && <ul className="object-list" ref={list}>{shown.map(item => {
+  return <Box>
+    <Paragraph role="status" className="sr-only">{status}</Paragraph>
+    {failure && !deleting && <Paragraph role="alert" className="form-error">{failure}</Paragraph>}
+    {loadError && <Box className="notice notice-error">
+      <Paragraph role="alert">暂时无法读取对话。请检查网络连接后重试。</Paragraph>
+      <Button type="button" onClick={() => void reload()}>重新读取</Button>
+    </Box>}
+    {view && !view.conversations.length && <Box className="empty-state"><Paragraph className="empty-state-title">还没有对话</Paragraph>
+      <Paragraph>发出第一条消息后，对话会出现在这里。</Paragraph><Link className="button-link primary-link" href="#/">开始一段对话</Link></Box>}
+    {view && view.conversations.length > 0 && !shown.length && <Paragraph className="empty-state">没有找到「{query}」相关的对话。</Paragraph>}
+    {shown.length > 0 && <UnorderedList className="object-list" ref={list}>{shown.map(item => {
       const current = editing?.conversationId === item.conversationId ? editing.field : null
-      return <li key={item.conversationId} className="object-row" data-conversation={item.conversationId}>
-        <div className="object-main">
-          <a className="object-title" href={conversationHref(item.conversationId)}>{item.title}</a>
-          <p className="object-detail">{[item.archived && '已归档', item.pinned && '已置顶', item.goalId && goalTitles.get(item.goalId),
-            `最近使用 ${formatDay(item.updatedAt)}`].filter(Boolean).join(' · ')}</p>
-          {current && <form className="inline-form" onSubmit={event => void save(event, item)} aria-busy={busy}>
+      return <ListItem key={item.conversationId} className="object-row" data-conversation={item.conversationId}>
+        <Box className="object-main">
+          <Link className="object-title" href={conversationHref(item.conversationId)}>{item.title}</Link>
+          <Paragraph className="object-detail">{[item.archived && '已归档', item.pinned && '已置顶', item.goalId && goalTitles.get(item.goalId),
+            `最近使用 ${formatDay(item.updatedAt)}`].filter(Boolean).join(' · ')}</Paragraph>
+          {current && <Form className="inline-form" onSubmit={event => void save(event, item)} aria-busy={busy}>
             {current === 'title' ? <>
-              <label htmlFor={'rename-' + item.conversationId}>对话标题</label>
-              <input id={'rename-' + item.conversationId} name="title" defaultValue={item.title} maxLength={conversationTitleLimit} required autoFocus />
+              <Label htmlFor={'rename-' + item.conversationId}>对话标题</Label>
+              <Input id={'rename-' + item.conversationId} name="title" defaultValue={item.title} maxLength={conversationTitleLimit} required autoFocus />
             </> : <>
-              <label htmlFor={'goal-' + item.conversationId}>归入学习目标</label>
-              <select id={'goal-' + item.conversationId} name="goal" defaultValue={item.goalId ?? ''} autoFocus>
-                <option value="">不归入目标</option>
-                {goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}
-              </select>
+              <Label htmlFor={'goal-' + item.conversationId}>归入学习目标</Label>
+              <NativeSelect id={'goal-' + item.conversationId} name="goal" defaultValue={item.goalId ?? ''} autoFocus>
+                <NativeOption value="">不归入目标</NativeOption>
+                {goals.map(goal => <NativeOption key={goal.id} value={goal.id}>{goal.title}</NativeOption>)}
+              </NativeSelect>
             </>}
-            <div className="form-actions">
-              <button type="submit" className="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</button>
-              <button type="button" disabled={busy} onClick={() => { setEditing(null); focusActions(item.conversationId) }}>取消</button>
-            </div>
-          </form>}
-        </div>
+            <Box className="form-actions">
+              <Button type="submit" className="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</Button>
+              <Button type="button" disabled={busy} onClick={() => { setEditing(null); focusActions(item.conversationId) }}>取消</Button>
+            </Box>
+          </Form>}
+        </Box>
         {!current && <RowActions label={item.title + ' 的操作'}>{close => <>
-          <a href={conversationHref(item.conversationId)} onClick={() => close(false)}>打开</a>
-          {!item.archived && <button type="button" onClick={() => {
+          <Link href={conversationHref(item.conversationId)} onClick={() => close(false)}>打开</Link>
+          {!item.archived && <Button type="button" onClick={() => {
             close()
             void run({ operation: 'pin', conversationId: item.conversationId, pinned: !item.pinned }, item.pinned ? '已取消置顶。' : '已置顶对话。')
-          }}>{item.pinned ? '取消置顶' : '置顶'}</button>}
-          <button type="button" onClick={() => { close(false); setFailure(''); setEditing({ conversationId: item.conversationId, field: 'title' }) }}>重命名</button>
-          {goals.length > 0 && <button type="button" onClick={() => { close(false); setFailure(''); setEditing({ conversationId: item.conversationId, field: 'goal' }) }}>
-            归入学习目标</button>}
-          <button type="button" onClick={() => {
+          }}>{item.pinned ? '取消置顶' : '置顶'}</Button>}
+          <Button type="button" onClick={() => { close(false); setFailure(''); setEditing({ conversationId: item.conversationId, field: 'title' }) }}>重命名</Button>
+          {goals.length > 0 && <Button type="button" onClick={() => { close(false); setFailure(''); setEditing({ conversationId: item.conversationId, field: 'goal' }) }}>
+            归入学习目标</Button>}
+          <Button type="button" onClick={() => {
             close()
             void run({ operation: 'archive', conversationId: item.conversationId, archived: !item.archived },
               item.archived ? `已取消归档「${item.title}」，它回到了侧栏。` : `已归档「${item.title}」。`)
-          }}>{item.archived ? '取消归档' : '归档'}</button>
-          <button type="button" className="danger" onClick={() => { close(false); setFailure(''); setDeleting(item) }}>删除</button>
+          }}>{item.archived ? '取消归档' : '归档'}</Button>
+          <Button type="button" className="danger" onClick={() => { close(false); setFailure(''); setDeleting(item) }}>删除</Button>
         </>}</RowActions>}
-      </li>
-    })}</ul>}
+      </ListItem>
+    })}</UnorderedList>}
     <ConfirmDialog open={!!deleting} title="删除这个对话？" confirmLabel="删除对话" busyLabel="正在删除…" busy={busy}
       error={deleting ? failure : ''} onConfirm={() => void remove()} onClose={() => {
         const target = deleting
@@ -113,8 +115,8 @@ export function LibraryConversations({ userId, onUnauthorized, initial, onChange
         else if (target) focusActions(target.conversationId)
         deleted.current = false
       }}>
-      <p>对话里的消息和回复会被删除，无法恢复。从这个对话保存的记忆会保留。</p>
-      {deleting && <blockquote className="source-quote">{deleting.title}</blockquote>}
+      <Paragraph>对话里的消息和回复会被删除，无法恢复。从这个对话保存的记忆会保留。</Paragraph>
+      {deleting && <Quote className="source-quote">{deleting.title}</Quote>}
     </ConfirmDialog>
-  </div>
+  </Box>
 }

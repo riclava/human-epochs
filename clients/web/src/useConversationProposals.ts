@@ -3,8 +3,6 @@ import type { ConversationSnapshot } from '../../../src/contracts/conversation'
 import { useObject } from './objects-client'
 import type { Proposals } from './ProposalCards'
 
-// Everything the proposal cards of one conversation act with. Goals and grants are read again after each new turn,
-// because a reply may have changed them under a grant.
 export function useConversationProposals({ userId, snapshot, turnCount, onUnauthorized, refresh }: {
   userId: string
   snapshot: ConversationSnapshot | null
@@ -13,17 +11,14 @@ export function useConversationProposals({ userId, snapshot, turnCount, onUnauth
   refresh: () => void
 }) {
   const goals = useObject('goal', userId, onUnauthorized)
-  const delegations = useObject('delegation', userId, onUnauthorized)
   const reviews = useObject('review', userId, onUnauthorized, { lazy: true })
   const { reload: reloadGoals } = goals
-  const { reload: reloadDelegations } = delegations
   useEffect(() => {
     if (!turnCount) return
     void reloadGoals()
-    void reloadDelegations()
-  }, [turnCount, reloadGoals, reloadDelegations])
+  }, [turnCount, reloadGoals])
 
-  const outcomes = snapshot?.proposalOutcomes
+  const reviewScheduleOutcomes = snapshot?.reviewScheduleOutcomes
   const proposals = useMemo<Proposals>(() => ({
     goals: goals.view?.goals ?? null,
     // Accepting a proposal may put this conversation under the new goal, so the heading reads the goal again.
@@ -32,22 +27,16 @@ export function useConversationProposals({ userId, snapshot, turnCount, onUnauth
       if (!problem && command.operation === 'create' && command.proposal) refresh()
       return problem
     },
-    delegations: delegations.view,
-    runDelegation: delegations.run,
-    outcomes: outcomes ?? {},
-    // The snapshot marks the proposal as done once the reschedule is saved.
-    reschedule: async (block, requestId) => {
+    reviewScheduleOutcomes: reviewScheduleOutcomes ?? {},
+    undoReschedule: async (requestId, blockId) => {
       const outcome = await reviews.send({
-        operation: 'reschedule', reviewInvitationId: block.reviewInvitationId, afterDays: block.afterDays,
-        proposal: { requestId, blockId: block.id },
+        operation: 'undo_reschedule', proposal: { requestId, blockId },
       })
-      if (outcome.ok) {
-        refresh()
-        return null
-      }
-      return outcome.reason === 'missing' ? '这道复习已经答过或不可用了，不能再改期。' : outcome.problem
+      if (outcome.ok || outcome.reason === 'reschedule_changed' || outcome.reason === 'missing') refresh()
+      if (outcome.ok) return null
+      return outcome.reason ? outcome.problem : '暂时无法撤销改期。请检查网络连接后重试。'
     },
-  }), [goals.view, goals.run, delegations.view, delegations.run, reviews.send, outcomes, refresh])
+  }), [goals.view, goals.run, reviews.send, reviewScheduleOutcomes, refresh])
 
   return { proposals, learningGoals: { goals: goals.view?.goals ?? null, reload: goals.reload } }
 }

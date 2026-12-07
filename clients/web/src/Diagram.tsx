@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { diagramLines, type DiagramBlock } from '../../../src/contracts/conversation'
 import { diagramMetrics, estimateTextWidth, layoutDiagram, type MeasureText } from './diagram-layout'
+import { Box, Figure, FigureCaption, ListItem, Paragraph, UnorderedList } from './ui/elements'
 
 let measuringContext: CanvasRenderingContext2D | null | undefined
 
@@ -59,9 +60,9 @@ export function Diagram({ block }: { block: DiagramBlock }) {
   const { lineHeight, paddingY } = diagramMetrics
   const scrollable = overflowing
     ? { role: 'region', 'aria-label': block.title + '的图形，可横向滚动，内容同下方关系列表', tabIndex: 0 } : {}
-  return <figure ref={figure} className="diagram" aria-labelledby={id}>
-    <figcaption id={id}>{block.title}</figcaption>
-    <div ref={scroller} className="diagram-scroll" {...scrollable}>
+  return <Figure ref={figure} className="diagram" aria-labelledby={id}>
+    <FigureCaption id={id}>{block.title}</FigureCaption>
+    <Box ref={scroller} className="diagram-scroll" {...scrollable}>
       <svg className="diagram-drawing" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height}
         aria-hidden="true" focusable="false">
         <defs>
@@ -84,10 +85,10 @@ export function Diagram({ block }: { block: DiagramBlock }) {
           </text>
         </g>)}
       </svg>
-    </div>
-    <ul className="diagram-relations" aria-label="关系">
-      {lines.map((line, index) => <li key={index}>{line}</li>)}
-    </ul>
-    {!block.citations?.length && <p className="structured-note">由 AI 整理，未核对来源</p>}
-  </figure>
+    </Box>
+    <UnorderedList className="diagram-relations" aria-label="关系">
+      {lines.map((line, index) => <ListItem key={index}>{line}</ListItem>)}
+    </UnorderedList>
+    {!block.citations?.length && <Paragraph className="structured-note">由 AI 整理，未核对来源</Paragraph>}
+  </Figure>
 }

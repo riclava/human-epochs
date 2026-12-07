@@ -1,0 +1,128 @@
+#root { isolation: isolate; }
+body { position: relative; }
+
+.ui-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-dialog);
+  background: var(--color-backdrop);
+}
+.ui-modal-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-dialog);
+  pointer-events: none;
+}
+.ui-modal {
+  position: absolute;
+  inset: 0;
+  block-size: fit-content;
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+:where(.ui-modal) { max-width: calc(100% - 2em - 6px); }
+.ui-modal:focus-visible { outline: none; }
+
+.ui-dialog {
+  --dialog-width: 30rem;
+  --dialog-padding: clamp(var(--space-3), 4.5%, var(--space-6));
+  --dialog-control-height: var(--control-height);
+  --dialog-input-text: var(--text-body);
+  display: flex;
+  flex-direction: column;
+  width: min(calc(100% - var(--space-4)), var(--dialog-width));
+  max-width: none;
+  max-height: calc(100dvh - var(--space-4));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-raised);
+  overflow-wrap: anywhere;
+}
+.ui-dialog-wide { --dialog-width: 35rem; }
+.ui-dialog-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-block-size: calc(var(--icon-target) + var(--space-2));
+  padding: var(--space-1) var(--dialog-padding);
+  border-block-end: 1px solid var(--color-border);
+}
+.ui-dialog-heading h2 { font: 650 var(--text-section)/1.2 var(--font-display); }
+.ui-dialog-close { flex: none; inline-size: var(--icon-target); min-block-size: var(--icon-target); padding: 0; }
+.ui-dialog-close svg { inline-size: min(1.25rem, 50%); block-size: auto; }
+.ui-dialog-form {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  margin: 0;
+}
+.ui-dialog-body {
+  min-block-size: 0;
+  min-inline-size: 0;
+  padding: var(--space-5) var(--dialog-padding);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-3);
+}
+.ui-dialog-fields { display: grid; align-content: start; gap: var(--space-2); }
+.ui-dialog-fields label { font-size: var(--text-small); font-weight: 600; }
+.ui-dialog-fields :is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select) {
+  min-block-size: var(--dialog-control-height);
+  font-size: var(--dialog-input-text);
+}
+.ui-dialog-note {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+.ui-dialog-note-danger { background: var(--color-error-soft); color: var(--color-error); }
+.ui-dialog-note > p { line-height: inherit; }
+.ui-dialog-note > :not(:first-child) { margin-block-start: var(--space-2); }
+.ui-dialog-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--dialog-padding);
+  border-block-start: 1px solid var(--color-border);
+}
+.ui-dialog-actions button {
+  min-block-size: var(--dialog-control-height);
+  max-inline-size: 100%;
+  padding-inline: var(--space-3);
+  text-align: center;
+}
+.ui-dialog button.ui-dialog-danger {
+  border-color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-on-accent);
+}
+.ui-dialog button.ui-dialog-danger:enabled:is(:hover, :active) {
+  border-color: color-mix(in srgb, var(--color-error), var(--color-ink) 15%);
+  background: color-mix(in srgb, var(--color-error), var(--color-ink) 15%);
+}
+.ui-dialog button.ui-dialog-danger:disabled {
+  border-color: var(--color-disabled);
+  background: var(--color-disabled);
+  color: var(--color-disabled-ink);
+}
+@media (width > 45em) and (hover: hover) and (pointer: fine) {
+  .ui-dialog { --dialog-control-height: var(--control-height-compact); --dialog-input-text: var(--text-small); }
+}
+
+.ui-popover-container { display: contents; }
+.ui-popover-positioner { z-index: var(--layer-popover); }
+.ui-popover-positioner[data-anchor-hidden] { visibility: hidden; }

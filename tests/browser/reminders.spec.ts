@@ -69,18 +69,21 @@ test('应用可以安装，开启复习提醒后到期的复习会推送到这�
     await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
     await page.getByRole('button', { name: '进入对话' }).click()
     await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
-    const conversation = page.url()
     await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active)).toBe(true)
 
-    await page.goto('/#/account')
-    const reminders = page.getByRole('region', { name: '复习提醒' })
+    const accountMenu = page.getByRole('button', { name: /^账号菜单/ })
+    const accountEntry = page.getByRole('button', { name: '账号设置', exact: true })
+    const account = page.getByRole('dialog', { name: '账号设置' })
+    await accountMenu.click()
+    await accountEntry.click()
+    const reminders = account.getByRole('region', { name: '复习提醒' })
     await expect(reminders.getByRole('status')).toHaveText('这台设备还没有开启复习提醒。')
     await reminders.getByRole('button', { name: '在这台设备上开启' }).click()
     await expect(reminders.getByRole('status')).toHaveText('这台设备会在复习到期时收到通知。')
     await expect.poll(async () => (await user.pool.query('SELECT 1 FROM push_subscriptions WHERE user_id = $1', [user.id])).rowCount).toBe(1)
 
     // Start a discussion so a review is scheduled, then make it due; the server's background job sends the reminder.
-    await page.goto(conversation)
+    await account.getByRole('button', { name: '关闭账号设置' }).click()
     const discussion = publishedDiscussions[0]!
     await page.getByRole('textbox', { name: '对话消息' }).fill(`《${discussion.title}》里哪一句是转述？`)
     await page.getByRole('button', { name: '发送消息' }).click()
@@ -92,7 +95,8 @@ test('应用可以安装，开启复习提醒后到期的复习会推送到这�
     expect(service.received[0]).toMatchObject({ path: new URL(fake.endpoint).pathname, encoding: 'aes128gcm' })
     expect(service.received[0]!.authorization).toMatch(/^vapid t=/u)
 
-    await page.goto('/#/account')
+    await accountMenu.click()
+    await accountEntry.click()
     await reminders.getByRole('button', { name: '在这台设备上关闭' }).click()
     await expect(reminders.getByRole('status')).toHaveText('这台设备还没有开启复习提醒。')
     expect((await user.pool.query('SELECT 1 FROM push_subscriptions WHERE user_id = $1', [user.id])).rowCount).toBe(0)

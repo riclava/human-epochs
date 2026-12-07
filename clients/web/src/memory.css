@@ -1,0 +1,74 @@
+.memory-settings-body:not([hidden]) {
+  display: grid;
+  gap: var(--space-4);
+}
+.memory-settings-body .memory-suggestions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+}
+.memory-suggestions:has(input:enabled) { cursor: pointer; }
+.memory-suggestions-copy { min-inline-size: 0; }
+.memory-suggestions-copy > span {
+  display: block;
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  font-weight: 650;
+  line-height: 1.5;
+}
+.memory-suggestions-copy small {
+  margin-block-start: var(--space-1);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+.memory-suggestions input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  flex: none;
+  align-items: center;
+  inline-size: var(--space-10);
+  block-size: var(--space-6);
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+}
+.memory-suggestions input[type="checkbox"]::before {
+  content: "";
+  inline-size: var(--space-3);
+  block-size: var(--space-3);
+  border-radius: 50%;
+  background: var(--color-muted);
+}
+.memory-suggestions input[type="checkbox"]:checked {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+.memory-suggestions input[type="checkbox"]:checked::before {
+  justify-self: end;
+  background: var(--color-on-accent);
+}
+.memory-suggestions input[type="checkbox"]:disabled { opacity: .65; }
+@media (forced-colors: active) {
+  .memory-suggestions input[type="checkbox"] {
+    appearance: auto;
+    inline-size: var(--space-5);
+    block-size: var(--space-5);
+    padding: 0;
+  }
+  .memory-suggestions input[type="checkbox"]::before { content: none; }
+}
+.memory-settings-content > .memory-status:not(:empty) { margin-block-start: var(--space-3); }
+.memory-settings-body .message-memory-list { margin-block-end: 0; }
+.memory-forget-quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.message-memory-fields { display: grid; gap: var(--space-2); }
+.message-memory-fields > small, .memory-edit-form .ui-dialog-fields > small { color: var(--color-muted); }
+.memory-edit-form textarea { inline-size: 100%; }
+.memory-edit-form .memory-options {
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+}

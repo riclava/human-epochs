@@ -22,6 +22,8 @@ export interface SearchResult {
   conversationId: string
   title: string
   updatedAt: string
+  // Project and folder names from the root to the conversation's immediate location.
+  locationPath: string[]
   matches: SearchMatch[]
 }
 

@@ -4,14 +4,15 @@ import {
   conversationContentSchema, type ConversationContent, type ConversationMaterialContext, type ConversationMaterialSelection,
   type ConversationTurn, type ReviewQuestionTurn, type SendConversationCommand, type UserConversationTurn,
 } from "../../contracts/conversation.js";
-import { readReviewInvitations, scheduleReviewInvitation } from "../../objects/reviews/invitations.js";
+import { readPendingReviews, readReviewInvitations, scheduleReviewInvitation } from "../../objects/reviews/invitations.js";
 import { recordReviewAttempt } from "../../objects/reviews/record.js";
 import { intervalForOutcome } from "../../objects/reviews/proposal.js";
 import type { TurnReply } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { applyDelegatedProposals } from "../../objects/delegations/actions.js";
+import { applyReviewSchedule, type ReviewScheduleTarget } from "../../objects/reviews/reschedule.js";
+import { mayRequestReviewSchedule } from "../../runtime/review-schedule-intent.js";
 import { enqueueExtraction } from "../../objects/memories/candidates.js";
-import { isDeletedConversation, touchConversation } from "../../objects/conversations/conversations.js";
+import { canStartConversationAt, isDeletedConversation, touchConversation } from "../../objects/conversations/conversations.js";
 import { enqueueSummary } from "./summaries.js";
 import { materialView, namedMaterial, resolveMaterialContext, type StoredMaterialContext } from "./materials.js";
 import { hasPracticeEvidence } from "./practice.js";
@@ -90,20 +91,22 @@ async function readMemoryUse(db: PoolClient, userId: string, requestIds: string[
 }
 
 type Claim = { attempt: number; deadline: Date };
+export type ReceiptReviewContext = { receivedAt: Date; timeZone: string; reviewScheduleTargets: ReviewScheduleTarget[] };
 type Receipt =
   | { kind: "conflict"; message: string }
   | { kind: "existing"; turn: ConversationTurn; attempt: number }
-  | { kind: "invalid_material" | "invalid_review" | "deleted" }
-  | ({ kind: "claimed"; materialContext?: StoredMaterialContext; reviewInvitationId?: string } & Claim);
+  | { kind: "invalid_material" | "invalid_review" | "invalid_location" | "deleted" }
+  | ({ kind: "claimed"; materialContext?: StoredMaterialContext; reviewInvitationId?: string } & Claim & ReceiptReviewContext);
 
-export function receiveTurn(pool: Pool, userId: string, command: SendConversationCommand): Promise<Receipt> {
-  const { conversationId, requestId, messageText, materialSelection, reviewInvitationId, goalId } = command;
+export function receiveTurn(pool: Pool, userId: string, command: SendConversationCommand, receivedAt = new Date()): Promise<Receipt> {
+  const { conversationId, requestId, messageText, materialSelection, reviewInvitationId, goalId, locationId, timeZone = "UTC" } = command;
   return inTransaction(pool, async db => {
     // Serialize receipts for this user. The lock ends before model generation.
     await db.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
     const params = [userId, requestId];
-    const existing = (await db.query<StoredTurn & { matches: boolean; attempt: number; conversationId: string }>(`
-      SELECT ${columns}, attempt, conversation_id AS "conversationId", ($3::jsonb IS NULL OR material_selection = $3::jsonb) AS matches
+    const existing = (await db.query<StoredTurn & ReceiptReviewContext & { matches: boolean; attempt: number; conversationId: string }>(`
+      SELECT ${columns}, attempt, received_at AS "receivedAt", time_zone AS "timeZone", review_schedule_targets AS "reviewScheduleTargets",
+        conversation_id AS "conversationId", ($3::jsonb IS NULL OR material_selection = $3::jsonb) AS matches
       FROM conversation_turns WHERE user_id = $1 AND request_id = $2 FOR UPDATE
     `, [...params, materialSelection ?? null])).rows[0];
 
@@ -120,10 +123,13 @@ export function receiveTurn(pool: Pool, userId: string, command: SendConversatio
         UPDATE conversation_turns SET status = 'pending', lease_until = ${lease}, attempt = attempt + 1
         WHERE user_id = $1 AND request_id = $2 RETURNING attempt, lease_until AS deadline
       `, params);
-      return { kind: "claimed", ...retry.rows[0]!, materialContext: existing.materialContext ?? undefined, reviewInvitationId: existing.reviewInvitationId ?? undefined };
+      return { kind: "claimed", ...retry.rows[0]!, materialContext: existing.materialContext ?? undefined,
+        reviewInvitationId: existing.reviewInvitationId ?? undefined, receivedAt: existing.receivedAt, timeZone: existing.timeZone,
+        reviewScheduleTargets: existing.reviewScheduleTargets };
     }
 
     if (await isDeletedConversation(db, userId, conversationId)) return { kind: "deleted" };
+    if (locationId && !await canStartConversationAt(db, userId, conversationId, locationId)) return { kind: "invalid_location" };
     // Each conversation has at most one reply in progress. Other conversations of the same user are independent.
     const open = (await db.query<StoredTurn>(`
       SELECT ${columns} FROM conversation_turns
@@ -143,13 +149,19 @@ export function receiveTurn(pool: Pool, userId: string, command: SendConversatio
         UPDATE conversation_turns SET status = 'failed', lease_until = NULL WHERE user_id = $1 AND request_id = $2
       `, [userId, open.requestId]);
     }
-    await touchConversation(db, userId, conversationId, messageText, goalId);
+    await touchConversation(db, userId, conversationId, messageText, goalId, locationId);
+    // A retry keeps the initial targets and their revisions, even if a different review is now waiting.
+    const pending = !selection && !reviewInvitationId && mayRequestReviewSchedule(messageText) ? await readPendingReviews(db, userId) : [];
+    const reviewScheduleTargets = pending.map(({ reviewInvitationId, scheduleRevision }) => ({ reviewInvitationId, scheduleRevision }));
     const inserted = await db.query<Claim>(`
-      INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, status, lease_until, material_selection, material_context, review_invitation_id)
-      VALUES ($1, $7, $2, $3, 'pending', ${lease}, $4, $5, $6)
+      INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, status, lease_until, material_selection, material_context,
+        review_invitation_id, received_at, time_zone, review_schedule_targets)
+      VALUES ($1, $7, $2, $3, 'pending', ${lease}, $4, $5, $6, $8, $9, $10)
       RETURNING attempt, lease_until AS deadline
-    `, [...params, messageText, selection ?? null, materialContext, reviewInvitationId ?? null, conversationId]);
-    return { kind: "claimed", ...inserted.rows[0]!, materialContext: materialContext ?? undefined, reviewInvitationId };
+    `, [...params, messageText, selection ?? null, materialContext, reviewInvitationId ?? null, conversationId,
+      receivedAt, timeZone, JSON.stringify(reviewScheduleTargets)]);
+    return { kind: "claimed", ...inserted.rows[0]!, materialContext: materialContext ?? undefined,
+      reviewInvitationId, receivedAt, timeZone, reviewScheduleTargets };
   });
 }
 
@@ -201,14 +213,14 @@ export async function isActiveAttempt(pool: Pool, userId: string, requestId: str
 export interface PublishOptions {
   memory?: TurnMemory;
   reviewInvitationId?: string;
-  now?: Date;
+  now?: () => Date;
   // Memory suggestions need an online model, so guided replies do not queue extraction work.
   extractMemories?: boolean;
 }
 
 export function publishTurn(
   pool: Pool, userId: string, requestId: string, attempt: number, output: TurnReply | null,
-  { memory, reviewInvitationId, now = new Date(), extractMemories = false }: PublishOptions = {},
+  { memory, reviewInvitationId, now = () => new Date(), extractMemories = false }: PublishOptions = {},
 ) {
   return inTransaction(pool, async db => {
     const result = await db.query<{ memory_revision: number }>(
@@ -219,7 +231,7 @@ export function publishTurn(
       || !await memoriesAreActive(db, userId, memory.memoryIds)));
     const review = reviewInvitationId ? (await readReviewInvitations(db, userId, [reviewInvitationId]))[0] : undefined;
     if (invalidMemory || (reviewInvitationId && !review)) output = null;
-    const replyBlocks = output && conversationContentSchema.parse(output.replyBlocks.map(block => ({ ...block, id: randomUUID() })));
+    const replyBlocks = output && await blocksForPublication(db, userId, output);
     const params = [userId, requestId, attempt, replyBlocks ? JSON.stringify(replyBlocks) : null, output?.explanationSource ?? null,
       !!(reviewInvitationId && !review), !!(review && output && !output.explanationSource)];
     const published = await db.query<StoredUserTurn>(`
@@ -234,20 +246,20 @@ export function publishTurn(
       RETURNING ${columns}
     `, params);
     if (published.rows[0]) {
+      const publishedAt = now();
       if (replyBlocks && memory) await recordMemoryUse(db, userId, requestId, memory, memoryRevision);
       if (replyBlocks && extractMemories) await enqueueExtraction(db, userId, requestId);
-      // Proposals a grant covers are carried out with the reply, before a new review from it is scheduled.
-      if (replyBlocks) await applyDelegatedProposals(db, userId, requestId, replyBlocks, now);
+      if (replyBlocks && output?.reviewScheduleTarget) await applyReviewSchedule(db, userId, requestId, replyBlocks, publishedAt, output.reviewScheduleTarget);
       // A review answer keeps the original discussion as its evidence; a new discussion offers its own sources.
       const discussion = review ?? published.rows[0].materialContext;
       if (review && output?.reviewOutcome) {
-        await recordReviewAttempt(db, userId, requestId, review.reviewInvitationId, output.reviewOutcome, now);
+        await recordReviewAttempt(db, userId, requestId, review.reviewInvitationId, output.reviewOutcome, publishedAt);
       }
       // After an answer, the next interval follows how well the point was recalled.
       const proposal = output?.review && output.reviewOutcome
         ? { ...output.review, afterDays: intervalForOutcome(output.review.afterDays, output.reviewOutcome.result) } : output?.review;
       if (proposal && discussion) {
-        await scheduleReviewInvitation(db, userId, requestId, review?.originRequestId ?? requestId, discussion, proposal, now, !review?.manual);
+        await scheduleReviewInvitation(db, userId, requestId, review?.originRequestId ?? requestId, discussion, proposal, publishedAt, !review?.manual);
       }
       const turn = publicTurn(published.rows[0]);
       if (turn.kind === "user" && review?.manual && proposal) {
@@ -261,6 +273,14 @@ export function publishTurn(
     if (!turn) throw new Error("Conversation receipt missing");
     return { turn, outcome: turn.status === "stopped" ? "stopped" : "stale_attempt" } as const;
   });
+}
+
+async function blocksForPublication(db: PoolClient, userId: string, output: TurnReply) {
+  const target = output.reviewScheduleTarget;
+  const [available] = target ? await readReviewInvitations(db, userId, [target.reviewInvitationId]) : [];
+  return conversationContentSchema.parse(output.replyBlocks.map(block => ({
+    ...(block.kind === "review_schedule" && !available ? { kind: "unavailable" } : block), id: randomUUID(),
+  })));
 }
 
 async function memoriesAreActive(db: PoolClient, userId: string, ids: string[]) {

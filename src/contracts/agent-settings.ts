@@ -16,8 +16,8 @@ const bounded = ({ min, max }: { min: number; max: number }) => z.int().min(min)
 
 export const modelIdSchema = z.string().trim().min(1).max(160).regex(/^[\w.\-:/]+$/);
 export const modelBaseUrlSchema = z.string().trim().min(1).max(512).pipe(z.url({ protocol: /^https?$/ })).refine(value => {
-  const url = new URL(value);
-  return !url.username && !url.password && !url.search && !url.hash;
+  const url = URL.parse(value);
+  return url !== null && !url.username && !url.password && !url.search && !url.hash;
 }).transform(value => new URL(value).toString().replace(/\/+$/, ""));
 export const modelConnectionTargetSchema = z.strictObject({ baseUrl: modelBaseUrlSchema, modelId: modelIdSchema });
 export type ModelConnectionTarget = z.infer<typeof modelConnectionTargetSchema>;

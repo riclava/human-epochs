@@ -70,6 +70,7 @@
   --layer-popover: 2;
   --layer-navigation: 3;
   --layer-skip-link: 4;
+  --layer-dialog: 5;
 
   --duration-fast: 120ms;
   --ease-standard: cubic-bezier(.2, 0, 0, 1);

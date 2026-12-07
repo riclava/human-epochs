@@ -118,8 +118,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
   .shortcut { display: none; }
 }
 
-.rename-dialog label { display: block; margin: var(--space-4) 0 var(--space-2); font-size: var(--text-small); font-weight: 600; }
-.rename-dialog input { width: 100%; }
 .conversation-pane:focus-visible, .workspace-link:focus-visible { outline-offset: -3px; }
 .source-quote figcaption { color: var(--color-muted); font-size: var(--text-caption); }
 .source-quote { margin: var(--space-3) 0 0; padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--color-control-border); }
@@ -148,20 +146,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .review-actions button[aria-disabled="true"] { opacity: .65; cursor: default; }
 .review-status:not(:empty) { margin-bottom: var(--space-2); }
 
-/* Dialogs shared by memory, workspace settings and other object actions. */
-.memory-dialog {
-  width: min(calc(100% - var(--space-6)), 30rem);
-  max-height: calc(100dvh - var(--space-8));
-  margin: auto;
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-panel);
-  background: var(--color-panel);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-raised);
-  overflow-wrap: anywhere;
-}
-.memory-dialog::backdrop { background: var(--color-backdrop); }
 .source-deleted { color: var(--color-muted); font-size: var(--text-small); }
 .source-site { overflow-wrap: anywhere; }
 .conversation-turn { display: grid; gap: clamp(var(--space-4), 3vw, var(--space-12)); }
@@ -227,9 +211,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .memory-candidates .source-quote { margin-top: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-suggestions { margin-bottom: var(--space-3); }
 .memory-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
-.memory-dialog .memory-actions { justify-content: flex-end; margin-block-start: var(--space-4); }
-.memory-dialog h2 { font-size: var(--text-section); }
-.memory-dialog p { margin-block: var(--space-2); }
 
 .agent-message { min-width: 0; }
 @media (max-width: 45em) {

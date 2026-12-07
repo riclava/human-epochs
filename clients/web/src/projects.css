@@ -1,0 +1,48 @@
+.project-breadcrumbs ol { display: flex; flex-wrap: wrap; column-gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.project-breadcrumbs li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; color: var(--color-muted); }
+.project-breadcrumbs button {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--control-height-dense);
+  padding: 0 var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.project-rows { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.project-rows li { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--color-border); }
+.project-row-link {
+  display: flex;
+  flex: 1;
+  justify-content: start;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--control-height);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.project-row-link svg { flex: none; width: 1.125em; height: 1.125em; color: var(--color-muted); }
+.project-row-link svg:last-child { margin-inline-start: auto; }
+.project-row-link span { min-width: 0; }
+.project-row-link:focus-visible { outline-offset: -2px; }
+.project-row-link:hover > span { text-decoration: underline; }
+.project-empty { color: var(--color-muted); font-size: var(--text-small); }
+.project-move-context { margin-block-end: var(--space-3); }
+.project-move-context h3 { margin: 0; color: var(--color-ink); font-size: var(--text-body); overflow-wrap: anywhere; }
+.project-move-context nav { margin-block-end: var(--space-1); }
+.project-move-locations .project-empty { margin-block-start: var(--space-2); }
+.project-move-dialog .project-unfile { margin-inline-end: auto; }
+
+@media (max-width: 45em) {
+  .project-breadcrumbs button { min-height: var(--control-height); }
+}

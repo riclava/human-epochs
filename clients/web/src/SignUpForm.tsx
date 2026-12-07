@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { passwordMinLength } from '../../../src/contracts/session'
 import { HttpError, request } from './api'
+import { Button, Form, Input, Label } from './ui/controls'
+import { Heading, Paragraph } from './ui/elements'
 
 const signUpErrors: Record<number | 'unavailable', { text: string; field?: 'email' | 'password' }> = {
   409: { text: '这个邮箱已经注册。请直接登录，或换一个邮箱。', field: 'email' },
@@ -49,21 +51,21 @@ export function SignUpForm({ onSuccess, onSignIn }: { onSuccess: () => void; onS
 
   const invalid = (field: 'email' | 'password') => problem?.field === field || (error === 400 && field === 'password') || undefined
   const described = (field: 'email' | 'password') => invalid(field) ? 'sign-up-error' : undefined
-  return <form onSubmit={submit} onChange={() => setError(null)} aria-busy={pending}>
-    <h1 id="login-title" ref={title} tabIndex={-1}>注册</h1>
-    <p className="form-intro">注册后即可开始对话，对话、材料和记忆只有你自己能看到。</p>
-    <label htmlFor="sign-up-email">邮箱</label>
-    <input ref={email} type="email" id="sign-up-email" name="email" required autoComplete="username" maxLength={254}
+  return <Form onSubmit={submit} onChange={() => setError(null)} aria-busy={pending}>
+    <Heading level={1} id="login-title" ref={title} tabIndex={-1}>注册</Heading>
+    <Paragraph className="form-intro">注册后即可开始对话，对话、材料和记忆只有你自己能看到。</Paragraph>
+    <Label htmlFor="sign-up-email">邮箱</Label>
+    <Input ref={email} type="email" id="sign-up-email" name="email" required autoComplete="username" maxLength={254}
       placeholder="name@example.com" readOnly={pending} aria-invalid={invalid('email')} aria-describedby={described('email')} />
-    <label htmlFor="sign-up-name">名字</label>
-    <input id="sign-up-name" name="displayName" required autoComplete="nickname" maxLength={40} readOnly={pending} />
-    <label htmlFor="sign-up-password">密码</label>
-    <input type="password" id="sign-up-password" name="password" required autoComplete="new-password" minLength={passwordMinLength}
+    <Label htmlFor="sign-up-name">名字</Label>
+    <Input id="sign-up-name" name="displayName" required autoComplete="nickname" maxLength={40} readOnly={pending} />
+    <Label htmlFor="sign-up-password">密码</Label>
+    <Input type="password" id="sign-up-password" name="password" required autoComplete="new-password" minLength={passwordMinLength}
       maxLength={1024} readOnly={pending} aria-invalid={invalid('password')}
       aria-describedby={['sign-up-password-hint', described('password')].filter(Boolean).join(' ')} />
-    <p id="sign-up-password-hint" className="field-hint">至少 {passwordMinLength} 位。</p>
-    {problem && <p id="sign-up-error" className="form-error" role="alert">{problem.text}</p>}
-    <button ref={submitButton} type="submit" className="primary" disabled={pending}>{pending ? '正在创建账号…' : '创建账号'}</button>
-    <p className="login-switch">已有账号？<button type="button" className="link-button" onClick={onSignIn}>登录</button></p>
-  </form>
+    <Paragraph id="sign-up-password-hint" className="field-hint">至少 {passwordMinLength} 位。</Paragraph>
+    {problem && <Paragraph id="sign-up-error" className="form-error" role="alert">{problem.text}</Paragraph>}
+    <Button ref={submitButton} type="submit" className="primary" disabled={pending}>{pending ? '正在创建账号…' : '创建账号'}</Button>
+    <Paragraph className="login-switch">已有账号？<Button type="button" className="link-button" onClick={onSignIn}>登录</Button></Paragraph>
+  </Form>
 }

@@ -3,6 +3,8 @@ import { RenameMaterialForm, TextAttachmentForm } from './MaterialAttachmentForm
 import { WebPageAttachmentForm } from './MaterialAttachmentSources'
 import { icons } from './icons'
 import type { Attachment } from './material-draft'
+import { Button, Label } from './ui/controls'
+import { Header, Section } from './ui/elements'
 
 const editors = {
   text: { title: '粘贴原文', field: '原文' },
@@ -30,15 +32,15 @@ export function InlineMaterialEditor({ id, kind, name, userId, room, inDiscussio
     panel.current?.querySelector<HTMLElement>('[data-material-focus]')?.focus()
   }, [kind])
 
-  return <section ref={panel} id={id} className="material-inline-editor" aria-label={title}>
-    <header>
-      <label htmlFor={fieldId}>{field}</label>
-      <button type="button" className="quiet material-close" aria-label={`关闭${kind === 'rename' ? '重命名' : title}`}
-        onClick={onCancel}>{icons.materialClose}</button>
-    </header>
+  return <Section ref={panel} id={id} className="material-inline-editor" aria-label={title}>
+    <Header>
+      <Label htmlFor={fieldId}>{field}</Label>
+      <Button type="button" className="quiet material-close" aria-label={`关闭${kind === 'rename' ? '重命名' : title}`}
+        onClick={onCancel}>{icons.materialClose}</Button>
+    </Header>
     {kind === 'text' && <TextAttachmentForm fieldId={fieldId} room={room} onAttach={onAttach} />}
     {kind === 'page' && <WebPageAttachmentForm fieldId={fieldId} userId={userId} room={room} inDiscussion={inDiscussion}
       onAttach={onAttach} onUnauthorized={onUnauthorized} />}
     {kind === 'rename' && <RenameMaterialForm fieldId={fieldId} name={name ?? ''} onRename={onRename} />}
-  </section>
+  </Section>
 }

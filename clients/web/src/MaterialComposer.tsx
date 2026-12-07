@@ -1,6 +1,8 @@
 import { attachmentLength, describeLabels, type ActiveDiscussion, type Attachment } from './material-draft'
 import { icons } from './icons'
 import { formatCount } from './ui'
+import { Button } from './ui/controls'
+import { Box, Inline } from './ui/elements'
 
 // Tells the user what the next message will carry: a new source, the continued discussion, or neither.
 export function MaterialStatus({ attachment, discussion, leaveDiscussion, disabled, renameId, onRename, onRemove, onLeave, onContinue }: {
@@ -16,23 +18,23 @@ export function MaterialStatus({ attachment, discussion, leaveDiscussion, disabl
 }) {
   if (!attachment && !discussion) return null
   const discussionLabel = discussion ? `${leaveDiscussion ? '下一条消息不再讨论' : '接着讨论'}：${describeLabels(discussion.labels)}` : ''
-  return <div className="material-status">
-    {discussion && <div className="material-chip material-discussion-chip" data-paused={leaveDiscussion || undefined}>
+  return <Box className="material-status">
+    {discussion && <Box className="material-chip material-discussion-chip" data-paused={leaveDiscussion || undefined}>
       {icons.book}
-      <span role="status" title={discussionLabel}>{discussionLabel}</span>
-      {leaveDiscussion ? <button type="button" className="quiet" disabled={disabled} onClick={onContinue}>继续讨论</button>
-        : <button type="button" className="quiet material-chip-remove" disabled={disabled} onClick={onLeave}
-          aria-label="结束讨论" title="结束讨论">{icons.materialClose}</button>}
-    </div>}
-    {attachment && <div className="material-chip" title={`${attachment.label} · ${formatCount(attachmentLength(attachment))} 字`}>
+      <Inline role="status" title={discussionLabel}>{discussionLabel}</Inline>
+      {leaveDiscussion ? <Button type="button" className="quiet" disabled={disabled} onClick={onContinue}>继续讨论</Button>
+        : <Button type="button" className="quiet material-chip-remove" disabled={disabled} onClick={onLeave}
+          aria-label="结束讨论" title="结束讨论">{icons.materialClose}</Button>}
+    </Box>}
+    {attachment && <Box className="material-chip" title={`${attachment.label} · ${formatCount(attachmentLength(attachment))} 字`}>
       {icons.materialFile}
-      <span className="sr-only" role="status">已添加材料：{attachment.label}</span>
-      {'text' in attachment ? <button type="button" className="quiet material-chip-name" disabled={disabled}
+      <Inline className="sr-only" role="status">已添加材料：{attachment.label}</Inline>
+      {'text' in attachment ? <Button type="button" className="quiet material-chip-name" disabled={disabled}
         aria-label={`重命名材料 ${attachment.label}`} aria-expanded={!!renameId} aria-controls={renameId} title="重命名材料"
-        onClick={event => onRename(event.currentTarget)}>{attachment.label}</button>
-        : <span className="material-chip-name" aria-hidden="true">{attachment.label}</span>}
-      <button type="button" className="quiet material-chip-remove" disabled={disabled} onClick={onRemove}
-        aria-label={`移除材料 ${attachment.label}`} title="移除材料">{icons.materialClose}</button>
-    </div>}
-  </div>
+        onClick={event => onRename(event.currentTarget)}>{attachment.label}</Button>
+        : <Inline className="material-chip-name" aria-hidden="true">{attachment.label}</Inline>}
+      <Button type="button" className="quiet material-chip-remove" disabled={disabled} onClick={onRemove}
+        aria-label={`移除材料 ${attachment.label}`} title="移除材料">{icons.materialClose}</Button>
+    </Box>}
+  </Box>
 }

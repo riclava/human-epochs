@@ -2,6 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { HttpError, request } from './api'
 import { sendCommand, useCommandIds, type Unsent } from './objects-client'
 import { conversationTurnHref } from './routes'
+import { Button } from './ui/controls'
+import { Box, Inline, Paragraph, Strong } from './ui/elements'
 
 interface SessionAction {
   userId: string
@@ -50,13 +52,13 @@ function ActionButton<Result>({ label, accessibleLabel, pendingLabel, failureMes
     }
   }
 
-  return <div className="learning-action">
-    <button type="button" className={className} aria-label={accessibleLabel}
+  return <Box className="learning-action">
+    <Button type="button" className={className} aria-label={accessibleLabel}
       aria-disabled={disabled || pending || undefined} aria-describedby={failure ? errorId : undefined}
-      onClick={event => void apply(event.currentTarget)}>{pending ? pendingLabel : label}</button>
-    <span className="sr-only" role="status">{pending ? pendingLabel : ''}</span>
-    {failure && <p id={errorId} className="form-error" role="alert">{failure}</p>}
-  </div>
+      onClick={event => void apply(event.currentTarget)}>{pending ? pendingLabel : label}</Button>
+    <Inline className="sr-only" role="status">{pending ? pendingLabel : ''}</Inline>
+    {failure && <Paragraph id={errorId} className="form-error" role="alert">{failure}</Paragraph>}
+  </Box>
 }
 
 export function PracticeStartButton({ userId, conversationId, originRequestId, disabled, onPendingChange, onUnauthorized, onStarted }:
@@ -120,20 +122,20 @@ export function PracticeHint({ reviewInvitationId, text, onChange, ...session }:
 }) {
   const { region, refresh } = useRevealedAction(!!text, onChange)
   if (!text && !reviewInvitationId) return null
-  return <div ref={region} className="practice-hint-action">
-    {text ? <p className="practice-hint" tabIndex={-1}><strong>提示</strong>{text}</p>
+  return <Box ref={region} className="practice-hint-action">
+    {text ? <Paragraph className="practice-hint" tabIndex={-1}><Strong>提示</Strong>{text}</Paragraph>
       : reviewInvitationId && <ReviewActionButton {...session} command={{ operation: 'request_hint', reviewInvitationId }} label="查看提示"
         pendingLabel="正在读取提示…" failureMessage="暂时无法读取提示。请重试。" className="quiet" onSuccess={refresh} />}
-  </div>
+  </Box>
 }
 
 export function SchedulePracticeButton({ reviewInvitationId, scheduled, onChange, ...session }: SessionAction & {
   reviewInvitationId: string; scheduled: boolean; onChange: () => void
 }) {
   const { region, refresh } = useRevealedAction(scheduled, onChange)
-  return <div ref={region}>
-    {scheduled ? <span tabIndex={-1}>已安排下次复习</span>
+  return <Box ref={region}>
+    {scheduled ? <Inline tabIndex={-1}>已安排下次复习</Inline>
       : <ReviewActionButton {...session} command={{ operation: 'schedule_followup', reviewInvitationId }} label="安排下次复习"
         pendingLabel="正在安排复习…" failureMessage="暂时无法安排下次复习。请重试。" className="quiet" onSuccess={refresh} />}
-  </div>
+  </Box>
 }

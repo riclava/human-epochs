@@ -1,9 +1,7 @@
 import { useHash } from './use-hash'
 import type { ComponentType, ReactNode } from 'react'
 import type { ConversationList, ConversationListItem } from '../../../src/contracts/conversation'
-import type { User } from '../../../src/contracts/session'
-import { AccountView } from './AccountView'
-import { AgentSettings } from './AgentSettings'
+import type { ProjectLocation } from '../../../src/contracts/project'
 import { ConversationView } from './ConversationView'
 import { icons } from './icons'
 import { TodayView } from './TodayView'
@@ -17,10 +15,6 @@ export { useHash } from './use-hash'
 
 export interface WorkspacePageProps {
   userId: string
-  user: User
-  // Asks for the session again after the account changed, so the sidebar shows the new name.
-  onAccountChanged: () => void
-  onAccountDeleted: () => void
   onUnauthorized: () => void
   heading: { id: string; text: string }
   // The conversation in the address, or null while the workspace is choosing one.
@@ -32,6 +26,12 @@ export interface WorkspacePageProps {
   listing?: ConversationListItem
   // A conversation the user just started from the keyboard or with a mouse opens ready to type into.
   focusComposer?: boolean
+  startingLocationId?: string
+  projectLocations: readonly ProjectLocation[]
+  onConversationLocationRead: (conversationId: string, locationId: string | null) => void
+  onShowLocation: (locationId: string) => void
+  onChooseLocation: (locationId: string | null, move: (locationId: string | null) => Promise<string | null>) => void
+  onMoveConversation: (item: Pick<ConversationListItem, 'conversationId' | 'locationId'>, onMoved?: () => void) => void
   // The conversation header hosts the narrow workspace controls beside its title.
   mobileNavigation?: ReactNode
 }
@@ -40,10 +40,9 @@ interface WorkspacePage {
   href: `#/${string}`
   title: string
   paneClassName: string
-  // Pages in the sidebar's main navigation carry an icon; the others are reached from elsewhere.
+  // Pages in the sidebar's main navigation carry an icon.
   icon?: ReactNode
   View: ComponentType<WorkspacePageProps>
-  canOpen?: (user: User) => boolean
   matches?: (hash: string) => boolean
 }
 
@@ -83,30 +82,18 @@ const pages: readonly WorkspacePage[] = [...navigation, conversation, {
   View: ConversationSearchView,
   matches: hash => searchRoute(hash) !== null,
 }, {
-  href: '#/settings',
-  title: '运行设置',
-  paneClassName: 'page-pane',
-  View: AgentSettings,
-  canOpen: user => user.canManageAgentSettings,
-}, {
   href: '#/share',
   title: '带入对话',
   paneClassName: 'page-pane',
   View: SharePage,
   matches: hash => shareRoute(hash) !== null,
-}, {
-  href: '#/account',
-  title: '账号设置',
-  paneClassName: 'page-pane',
-  View: AccountView,
 }]
 
-export function useWorkspacePages(user: User) {
+export function useWorkspacePages() {
   const hash = useHash()
-  const available = pages.filter(page => page.canOpen?.(user) ?? true)
-  const current = available.find(page => page.matches ? page.matches(hash) : page.href === hash) ?? conversation
+  const current = pages.find(page => page.matches ? page.matches(hash) : page.href === hash) ?? conversation
   return {
-    hash, current, navigation: navigation.filter(page => available.includes(page)), home: conversation,
+    hash, current, navigation, home: conversation,
     conversationId: current === conversation ? conversationRoute(hash) : null,
   }
 }

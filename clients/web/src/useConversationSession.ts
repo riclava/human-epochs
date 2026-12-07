@@ -10,10 +10,10 @@ type Transfer = { requestId: string; controller: AbortController }
 
 export type UnsentMessage = Omit<SendConversationCommand, 'conversationId'>
 
-export function useConversationSession(userId: string, conversationId: string, onUnauthorized: () => void) {
+export function useConversationSession(userId: string, conversationId: string, onUnauthorized: () => void, locationId?: string) {
   const [state, dispatch] = useReducer(reduceConversationSession, initialConversationSession)
   const [refreshCount, queueRefresh] = useState(0)
-  const { draft: messageDraft, currentDraft: currentMessage, saveDraft: saveMessage } = useConversationDraft(userId, conversationId)
+  const { draft: messageDraft, currentDraft: currentMessage, saveDraft: saveMessage } = useConversationDraft(userId, conversationId, 'message', locationId)
   const { draft: answerDraft, currentDraft: currentAnswer, saveDraft: saveAnswer } = useConversationDraft(userId, conversationId, 'answer')
   const stream = useRef<Transfer | null>(null)
   const stopRequest = useRef<AbortController | null>(null)
@@ -175,7 +175,7 @@ export function useConversationSession(userId: string, conversationId: string, o
 }
 
 async function sendFailure(error: unknown, signal: AbortSignal) {
-  if (error instanceof HttpError && error.status === 400) {
+  if (error instanceof HttpError && (error.status === 400 || error.status === 404)) {
     const detail = await error.response?.json().catch(() => null)
     if (signal.aborted) return
     return detail?.message ?? '请检查消息内容后重新发送。'

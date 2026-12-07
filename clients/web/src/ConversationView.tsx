@@ -16,8 +16,11 @@ import { ConversationTimeline } from './ConversationTimeline'
 import { ConversationGoalPicker } from './ConversationGoalPicker'
 import { PracticeHint, PracticeStartButton, SchedulePracticeButton } from './LearningActions'
 import { icons } from './icons'
+import { projectPath } from './project-path'
 import { conversationTurnHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
+import { Button, Link } from './ui/controls'
+import { Box, Heading, Image, Inline, Paragraph, Section } from './ui/elements'
 
 function groupBySource<T extends { sourceRequestId: string | null }>(records: readonly T[]) {
   const groups = new Map<string | null, T[]>()
@@ -47,10 +50,10 @@ function ReplyStatus({ status, progress, retry, canSend }: {
     failed: '这条消息已保存，回复未完成。你可以继续发送消息。',
     stopped: '已停止回复。你可以继续发送消息。',
   }
-  return <div className="turn-status" data-status={status}>
-    <span>{messages[status]}</span>
-    {status === 'retryable' && <button type="button" disabled={!canSend} onClick={retry}>重试回复</button>}
-  </div>
+  return <Box className="turn-status" data-status={status}>
+    <Inline>{messages[status]}</Inline>
+    {status === 'retryable' && <Button type="button" disabled={!canSend} onClick={retry}>重试回复</Button>}
+  </Box>
 }
 
 export function ConversationView(props: WorkspacePageProps) {
@@ -61,9 +64,19 @@ export function ConversationView(props: WorkspacePageProps) {
 }
 
 function ConversationPane({ userId, onUnauthorized, heading, conversationId, onConversationsChanged, onConversationsReplaced, listing,
-  focusComposer, mobileNavigation }: WorkspacePageProps & { conversationId: string }) {
-  const conversation = useConversationSession(userId, conversationId, onUnauthorized)
+  focusComposer, mobileNavigation, projectLocations, startingLocationId, onChooseLocation, onMoveConversation, onShowLocation,
+  onConversationLocationRead }: WorkspacePageProps & { conversationId: string }) {
+  const conversation = useConversationSession(userId, conversationId, onUnauthorized, startingLocationId)
   const { snapshot, draft, latest, items, busy, canSend, activeId, hasHistory, loadError } = conversation
+  const savedLocation = snapshot?.title ? snapshot.locationId : undefined
+  const locationId = listing ? listing.locationId : savedLocation ?? null
+  const locationExists = !locationId || projectLocations.some(location => location.id === locationId)
+  useEffect(() => {
+    if (savedLocation !== undefined) onConversationLocationRead(conversationId, savedLocation)
+  }, [conversationId, savedLocation, onConversationLocationRead])
+  useEffect(() => {
+    if (!locationExists) conversation.refresh()
+  }, [locationExists, conversation.refresh])
   useReadMark({ userId, conversationId, snapshot, onUnauthorized, onListChanged: onConversationsReplaced })
   // The sidebar shows titles and recency, which change when this conversation gains a turn.
   const turnCount = snapshot?.turns.length ?? 0
@@ -158,22 +171,34 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
 
   if (conversation.deleted) return <>
     <ConversationHeader headingId={heading.id} title="对话已删除" mobileNavigation={mobileNavigation} />
-    <div className="conversation-body"><div className="conversation-column conversation-deleted notice">
-      <p role="status">这个对话已删除，消息和回复都已清除。</p>
-      <a href="#/">打开最近的对话</a>
-    </div></div>
+    <Box className="conversation-body"><Box className="conversation-column conversation-deleted notice">
+      <Paragraph role="status">这个对话已删除，消息和回复都已清除。</Paragraph>
+      <Link href="#/">打开最近的对话</Link>
+    </Box></Box>
   </>
 
   const title = listing?.title ?? snapshot?.title ?? heading.text
   const showWelcome = !hasHistory && !listing && !snapshot?.title
   const goal = learningGoals.goals?.find(item => item.id === snapshot?.goalId)
   const canChooseGoal = !!(snapshot?.goalId || learningGoals.goals?.length)
+  const locationPath = projectPath(projectLocations, showWelcome ? draft.locationId ?? null : locationId).map(location => location.name).join(' / ')
+
+  function chooseDraftLocation() {
+    onChooseLocation(draft.locationId ?? null, async destination => {
+      conversation.saveDraft(current => ({ ...current, locationId: destination ?? undefined }))
+      conversation.clearSendError()
+      return null
+    })
+  }
+
   return (
     <ProposalsContext.Provider value={proposals}>
       <ConversationHeader headingId={heading.id} title={title} welcome={showWelcome} archived={listing?.archived}
         goalTitle={goal?.title} mobileNavigation={mobileNavigation}
+        project={!showWelcome && locationId && locationPath ? { path: locationPath, onShowLocation: () => onShowLocation(locationId) } : undefined}
         actions={snapshot ? { userId, conversationId, title, saved: !!snapshot.title, pinned: !!listing?.pinned,
           archived: !!listing?.archived, onGoal: canChooseGoal ? () => setPreference('goal') : undefined,
+          onMove: () => onMoveConversation({ conversationId, locationId }, conversation.refresh),
           onMemory: () => setPreference('memory'), onUnauthorized, onListChanged: onConversationsReplaced, onRefresh: onConversationsChanged } : undefined}
         details={snapshot ? { id: detailsId, open: detailsOpen, wide: wideDetails, toggle: detailsToggle, onToggle: toggleDetails } : undefined} />
       {snapshot && <PersonalMemorySection {...memoryActions} memories={memoriesBySource.get(null) ?? []}
@@ -181,22 +206,25 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
       {snapshot && preference === 'goal' && <ConversationGoalPicker userId={userId} conversationId={snapshot.conversationId}
         goalId={snapshot.goalId} goals={learningGoals.goals ?? []} onClose={() => setPreference(null)} onUnauthorized={onUnauthorized}
         onChanged={() => { conversation.refresh(); onConversationsChanged(); void learningGoals.reload() }} />}
-      <div className="conversation-stage">
-        <div className="conversation-body">
-          <section className="conversation-reading" ref={scrollPane} tabIndex={hasHistory ? 0 : undefined}
+      <Box className="conversation-stage">
+        <Box className="conversation-body">
+          <Section className="conversation-reading" ref={scrollPane} tabIndex={hasHistory ? 0 : undefined}
             aria-label="对话内容" onScroll={event => {
               const pane = event.currentTarget
               const nearBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40
               followLatest.current = nearBottom
               setAtLatest(nearBottom)
             }}>
-            <div className="conversation-column">
-              {showWelcome && <div className="conversation-welcome">
-                <img className="conversation-welcome-mark" src="/icon.svg" alt="" width={36} height={36} />
-                <h1 id={heading.id}>{welcomeTitle}</h1>
-                {startingGoal && <p>学习目标 · {startingGoal.title}</p>}
-              </div>}
-              <div className="conversation-log" role="log" aria-label="对话记录" aria-relevant="additions text">
+            <Box className="conversation-column">
+              {showWelcome && <Box className="conversation-welcome">
+                <Image className="conversation-welcome-mark" src="/icon.svg" alt="" width={36} height={36} />
+                <Heading level={1} id={heading.id}>{welcomeTitle}</Heading>
+                {startingGoal && <Paragraph>学习目标 · {startingGoal.title}</Paragraph>}
+                {draft.locationId && <Button type="button" className="quiet conversation-draft-location" aria-haspopup="dialog"
+                  aria-label={locationPath ? `更改对话位置，当前位置 ${locationPath}` : undefined}
+                  disabled={busy} onClick={chooseDraftLocation}>{locationPath || '选择对话位置'}</Button>}
+              </Box>}
+              <Box className="conversation-log" role="log" aria-label="对话记录" aria-relevant="additions text">
                 {items.map(({ turn, status, preview, progress }) => <ConversationTurnMessage key={turn.requestId} turn={turn} targeted={turn.requestId === targetTurn}
                   learning={turn.kind === 'user' && ((turn.canStartPractice && snapshot?.mode !== 'guided') || turn.practiceFollowup) && <>
                     {turn.canStartPractice && snapshot?.mode !== 'guided' && <PracticeStartButton {...learningSession} conversationId={conversationId}
@@ -214,38 +242,38 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
                     candidates={candidatesBySource.get(turn.requestId) ?? []} />}
                   preview={preview} status={turn.kind === 'user' && <ReplyStatus status={status} progress={progress} canSend={readyToSend}
                     retry={() => send({ requestId: turn.requestId, messageText: turn.messageText })} />} />)}
-              </div>
-            </div>
-          </section>
-          {hasHistory && !atLatest && !readingFile && <div className="conversation-jump-anchor">
-            <button type="button" className="conversation-jump" aria-label="跳到最新消息" title="跳到最新消息" onClick={() => {
+              </Box>
+            </Box>
+          </Section>
+          {hasHistory && !atLatest && !readingFile && <Box className="conversation-jump-anchor">
+            <Button type="button" className="conversation-jump" aria-label="跳到最新消息" title="跳到最新消息" onClick={() => {
               const pane = scrollPane.current
               if (!pane) return
               pane.scrollTop = pane.scrollHeight
               followLatest.current = true
               setAtLatest(true)
               pane.focus({ preventScroll: true })
-            }}>{icons.arrowDown}</button>
-          </div>}
-          <div className="conversation-compose-wrap conversation-column">
-            {loadError && <div className="notice notice-error">
-              <p role="alert">暂时无法读取对话。请检查网络连接后重试。</p>
-              <button type="button" onClick={conversation.refresh}>重新读取对话</button>
-            </div>}
+            }}>{icons.arrowDown}</Button>
+          </Box>}
+          <Box className="conversation-compose-wrap conversation-column">
+            {loadError && <Box className="notice notice-error">
+              <Paragraph role="alert">暂时无法读取对话。请检查网络连接后重试。</Paragraph>
+              <Button type="button" onClick={conversation.refresh}>重新读取对话</Button>
+            </Box>}
             {reviewInvitation && <ReviewInvitationCard key={reviewInvitation.reviewInvitationId} invitation={reviewInvitation} userId={userId}
-              conversationId={conversationId} disabled={!readyToSend}
+              conversationId={conversationId} locationId={showWelcome ? draft.locationId : undefined} disabled={!readyToSend}
               onUnauthorized={onUnauthorized} onResult={finishReview} onStale={restoreFocus => {
                 setDismissedReviewInvitation(reviewInvitation.reviewInvitationId)
                 setReviewStatus('复习邀请已更新。')
                 conversation.refresh()
                 if (restoreFocus) field.current?.focus()
               }} />}
-            <p className="review-status" role="status">{reviewStatus}</p>
+            <Paragraph className="review-status" role="status">{reviewStatus}</Paragraph>
             <ConversationComposer session={conversation} userId={userId} field={field} discussion={discussion} reviewInvitationId={activeReviewInvitationId}
               attachmentToggle={attachmentToggle}
               readingFile={readingFile} startingPractice={startingPractice} onReadingChange={setReadingFile} onSend={send} onUnauthorized={onUnauthorized} />
-          </div>
-        </div>
+          </Box>
+        </Box>
         {snapshot && <>
           <ConversationTimeline conversationId={conversationId} turns={snapshot.turns}
             currentId={targetTurn ?? (atLatest ? latest?.requestId : undefined)} />
@@ -253,7 +281,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
             toggle={detailsToggle} onClose={() => setDrawerDetails(false)}
             onAddMaterials={!busy && !readingFile && !startingPractice && !activeReviewInvitationId ? addMaterial : undefined} />
         </>}
-      </div>
+      </Box>
     </ProposalsContext.Provider>
   )
 }

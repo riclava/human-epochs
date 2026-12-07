@@ -5,6 +5,8 @@ import { MaterialStatus } from './MaterialComposer'
 import { InlineMaterialEditor } from './InlineMaterialEditor'
 import { materialBudget, materialSelectionFor, type ActiveDiscussion, type Attachment } from './material-draft'
 import type { UnsentMessage, useConversationSession } from './useConversationSession'
+import { Button, Form, Label, TextArea } from './ui/controls'
+import { Box, Inline, Paragraph } from './ui/elements'
 import './conversation-composer.css'
 
 type Session = ReturnType<typeof useConversationSession>
@@ -69,7 +71,7 @@ export function ConversationComposer({ session, userId, field, attachmentToggle,
   function attach(attachment: Attachment) {
     saveDraft(current => ({ ...current, requestId: undefined, attachment }))
     if (activeEditor.current) closeEditor(field.current)
-    else field.current?.focus()
+    else requestAnimationFrame(() => field.current?.focus())
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -86,16 +88,18 @@ export function ConversationComposer({ session, userId, field, attachmentToggle,
     const materialSelection = draft.requestId ? draft.materialSelection
       : reviewId ? undefined : materialSelectionFor(discussion, draft.attachment, !!draft.leaveDiscussion)
     const goalId = hasHistory ? undefined : draft.goalId
+    const locationId = hasHistory ? undefined : draft.locationId
     const message = { requestId: draft.requestId ?? crypto.randomUUID(), messageText, reviewInvitationId: reviewId, materialSelection,
-      ...(goalId ? { goalId } : {}) }
+      timeZone: draft.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...(goalId ? { goalId } : {}), ...(locationId ? { locationId } : {}) }
     saveDraft({ ...draft, ...message })
     onSend(message)
   }
 
   return <>
-    {stopError && <p role="alert" className="form-error composer-error">{stopError}</p>}
-    {error && <p id="conversation-send-error" role="alert" className="form-error composer-error">{error}</p>}
-    <div className="conversation-composer" onKeyDown={event => {
+    {stopError && <Paragraph role="alert" className="form-error composer-error">{stopError}</Paragraph>}
+    {error && <Paragraph id="conversation-send-error" role="alert" className="form-error composer-error">{error}</Paragraph>}
+    <Box className="conversation-composer" onKeyDown={event => {
       if (event.key !== 'Escape' || !editor) return
       event.preventDefault()
       event.stopPropagation()
@@ -110,20 +114,21 @@ export function ConversationComposer({ session, userId, field, attachmentToggle,
             ? { ...current, requestId: undefined, attachment: { ...current.attachment, label } } : current)
           closeEditor(field.current)
         }} />}
-      <form onSubmit={submit}>
+      <Form onSubmit={submit}>
         <MaterialStatus attachment={attached} discussion={reviewInvitationId ? null : discussion} renameId={renaming ? editorId : undefined}
           leaveDiscussion={!!draft.leaveDiscussion} disabled={!!activeId || readingFile}
           onRename={opener => openEditor('rename', opener)}
           onRemove={() => { saveDraft({ ...draft, requestId: undefined, attachment: undefined }); field.current?.focus() }}
           onLeave={() => { saveDraft({ ...draft, requestId: undefined, leaveDiscussion: true }); field.current?.focus() }}
           onContinue={() => { saveDraft({ ...draft, requestId: undefined, leaveDiscussion: undefined }); field.current?.focus() }} />
-        <label htmlFor="conversation-message" className="sr-only">对话消息</label>
-        <textarea ref={field} id="conversation-message" rows={1} maxLength={conversationTextLimit}
+        <Label htmlFor="conversation-message" className="sr-only">对话消息</Label>
+        <TextArea ref={field} id="conversation-message" rows={1} maxLength={conversationTextLimit}
           value={activeId && draft.requestId === activeId ? '' : draft.messageText}
           placeholder={prompt} aria-invalid={invalid || undefined}
           aria-describedby={error ? 'conversation-send-error' : 'conversation-send-help'}
           readOnly={!!activeId} onChange={event => {
-            saveDraft({ messageText: event.target.value, attachment: draft.attachment, leaveDiscussion: draft.leaveDiscussion, goalId: draft.goalId })
+            saveDraft({ messageText: event.target.value, attachment: draft.attachment, leaveDiscussion: draft.leaveDiscussion,
+              goalId: draft.goalId, locationId: draft.locationId })
             session.clearSendError()
             setInvalid(false)
           }} onKeyDown={event => {
@@ -132,34 +137,34 @@ export function ConversationComposer({ session, userId, field, attachmentToggle,
             event.preventDefault()
             event.currentTarget.form?.requestSubmit()
           }} />
-        <div className="conversation-composer-tools">
+        <Box className="conversation-composer-tools">
           <MaterialAttachmentMenu userId={userId} onUnauthorized={onUnauthorized} triggerRef={attachmentToggle}
             budget={budget} disabled={busy || startingPractice || !!reviewInvitationId} inlineId={editor && !renaming ? editorId : undefined}
             editingName={renaming} onOpenEditor={openEditor} onCloseEditor={() => closeEditor()}
             inDiscussion={replyingToMaterial?.sourceIds ?? []} onReadingChange={onReadingChange}
             onAttach={attach} />
-          <span className="composer-note" role="status">
+          <Inline className="composer-note" role="status">
             {waiting || (snapshot?.mode === 'guided' ? '本地引导' : '')}
-            {editor && <span className="sr-only">完成材料编辑后即可发送</span>}
-          </span>
+            {editor && <Inline className="sr-only">完成材料编辑后即可发送</Inline>}
+          </Inline>
           <SendButton controls={controls} disabled={readingFile || startingPractice} onStop={requestId => {
             field.current?.focus()
             void session.stop(requestId)
           }} />
-        </div>
-        <span id="conversation-send-help" className="keyboard-hint sr-only">Enter 发送，Shift + Enter 换行</span>
-      </form>
-    </div>
+        </Box>
+        <Inline id="conversation-send-help" className="keyboard-hint sr-only">Enter 发送，Shift + Enter 换行</Inline>
+      </Form>
+    </Box>
   </>
 }
 
 function SendButton({ controls, disabled, onStop }: { controls: Session['controls']; disabled: boolean; onStop: (requestId: string) => void }) {
-  if (controls.kind === 'send') return <button type="submit" className="primary send-message" disabled={controls.disabled || disabled}
+  if (controls.kind === 'send') return <Button type="submit" className="primary send-message" disabled={controls.disabled || disabled}
     aria-label="发送消息" title="发送消息">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-  </button>
-  return <button type="button" className="primary send-message" disabled={controls.disabled}
+  </Button>
+  return <Button type="button" className="primary send-message" disabled={controls.disabled}
     aria-label={controls.disabled ? '正在停止…' : '停止回复'} title="停止回复" onClick={() => onStop(controls.requestId)}>
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" /></svg>
-  </button>
+  </Button>
 }

@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import type { User } from '../../../src/contracts/session'
 import { HttpError, request } from './api'
+import { Button } from './ui/controls'
+import { Box, Paragraph } from './ui/elements'
 
 // Shows whether the sign-in address is confirmed and sends the confirmation mail again. Nothing shows when the
 // server sends no mail.
 export function EmailVerification({ user, onUnauthorized, onVerified }: { user: User; onUnauthorized: () => void; onVerified: () => void }) {
   const [state, setState] = useState<{ kind: 'idle' | 'pending' } | { kind: 'sent' | 'error'; text: string }>({ kind: 'idle' })
   if (user.emailVerified === null) return null
-  if (user.emailVerified) return <p className="email-state">邮箱已确认，忘记密码时可以通过它找回。</p>
+  if (user.emailVerified) return <Paragraph className="email-state">邮箱已确认，忘记密码时可以通过它找回。</Paragraph>
 
   async function resend() {
     setState({ kind: 'pending' })
@@ -22,11 +24,11 @@ export function EmailVerification({ user, onUnauthorized, onVerified }: { user: 
     }
   }
 
-  return <div className="email-state">
-    <p>邮箱还没有确认。确认后，忘记密码时可以通过它找回。</p>
-    <button type="button" onClick={() => void resend()} disabled={state.kind === 'pending'}>
-      {state.kind === 'pending' ? '正在发送…' : '重新发送确认邮件'}</button>
-    <p role={state.kind === 'error' ? 'alert' : 'status'} className={state.kind === 'error' ? 'form-error' : 'form-done'}>
-      {state.kind === 'sent' || state.kind === 'error' ? state.text : ''}</p>
-  </div>
+  return <Box className="email-state">
+    <Paragraph>邮箱还没有确认。确认后，忘记密码时可以通过它找回。</Paragraph>
+    <Button type="button" onClick={() => void resend()} disabled={state.kind === 'pending'}>
+      {state.kind === 'pending' ? '正在发送…' : '重新发送确认邮件'}</Button>
+    <Paragraph role={state.kind === 'error' ? 'alert' : 'status'} className={state.kind === 'error' ? 'form-error' : 'form-done'}>
+      {state.kind === 'sent' || state.kind === 'error' ? state.text : ''}</Paragraph>
+  </Box>
 }

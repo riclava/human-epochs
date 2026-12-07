@@ -3,23 +3,23 @@ import type { AgentSettings } from "../../contracts/agent-settings.js";
 import { conversationContentText, type ConversationMaterialContext } from "../../contracts/conversation.js";
 import type { PersonalMemory } from "../../contracts/personal-memory.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
-import { readPendingReview, readReviewInvitations, reviewSourceValid } from "../../objects/reviews/invitations.js";
+import { readPendingReviews, readReviewInvitations, reviewSourceValid } from "../../objects/reviews/invitations.js";
 import { limitModelHistory } from "../../runtime/model-history.js";
 import type { ConversationMessage } from "../../runtime/model.js";
+import { reviewScheduleReference, type ReviewScheduleContext } from "../../runtime/review-schedule.js";
 import type { TurnContext } from "../../runtime/run-turn.js";
 import { inTransaction } from "../../storage/transaction.js";
-import { readActiveGrants } from "../../objects/delegations/delegations.js";
 import { recallPersonalMemories } from "../../objects/memories/memories.js";
 import { readActiveGoals, readConversationGoal, readGoalTitles } from "../../objects/goals/goals.js";
 import { readSummary, type ConversationSummary } from "./summaries.js";
 import { loadMaterialSources, type StoredMaterialContext } from "./materials.js";
 import { readHistory, type HistoryTurn } from "./history.js";
-import type { TurnMemory } from "./turns.js";
+import type { ReceiptReviewContext, TurnMemory } from "./turns.js";
 
 export function loadContext(
   pool: Pool, userId: string, requestId: string, text: string,
   materialContext: StoredMaterialContext | undefined, settings: AgentSettings, online: boolean,
-  reviewInvitationId?: string,
+  reviewContext: ReceiptReviewContext, reviewInvitationId?: string,
 ) {
   return inTransaction(pool, async db => {
     await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
@@ -40,9 +40,10 @@ export function loadContext(
 
     const prior = await readHistory(db, userId, requestId, text, !!materialContext);
     const currentGoal = online && !materialContext ? await readConversationGoal(db, userId, requestId) : undefined;
-    // An ordinary conversation may offer to move the waiting review or to act without asking, so it reads both.
-    const agenda = online && !materialContext ? await readAgenda(db, userId) : undefined;
-    const { history, reference, memory } = await buildHistory(db, userId, prior, question, settings.historyBytes, !!materialContext, online, currentGoal, agenda?.reference);
+    const reviewSchedule = online && reviewContext.reviewScheduleTargets.length
+      ? await loadReviewSchedule(db, userId, text, reviewContext, prior.at(-1)) : undefined;
+    const { history, reference, memory } = await buildHistory(db, userId, prior, question, settings.historyBytes, !!materialContext, online, currentGoal,
+      reviewSchedule && reviewScheduleReference(reviewSchedule));
     const publication = materialContext && publishedDiscussions.find(item => item.discussionVersion === materialContext.discussionVersion);
     // Any material whose sources are still valid can be reviewed later, whether it is a course or the user's own text.
     const offer = online && materialContext && !reference
@@ -57,24 +58,30 @@ export function loadContext(
         }
       : {
           kind: "conversation", history, ...(reference ? { memory: reference } : {}),
+          ...(reviewSchedule ? { reviewSchedule } : {}),
           ...(online ? { proposals: {
             knownGoals: await readGoalTitles(db, userId), ...(currentGoal ? { currentGoalId: currentGoal.id } : {}),
-            ...(agenda?.pendingReview ? { pendingReview: agenda.pendingReview } : {}), delegations: agenda?.grants ?? [],
           } } : {}),
         };
     return { context, memory };
   });
 }
 
-type Agenda = { pendingReview?: { topic: string; dueInDays: number }; delegations: string[] };
+type ReviewAgenda = ReturnType<typeof reviewScheduleReference>;
 
-async function readAgenda(db: PoolClient, userId: string) {
-  const review = await readPendingReview(db, userId);
-  const grants = await readActiveGrants(db, userId);
-  const dueInDays = review ? Math.max(0, Math.ceil((review.dueAt.getTime() - Date.now()) / 86_400_000)) : 0;
-  const reference: Agenda = { delegations: [...new Set(grants.map(grant => grant.action))],
-    ...(review ? { pendingReview: { topic: review.topic, dueInDays } } : {}) };
-  return { grants, reference, ...(review ? { pendingReview: { reviewInvitationId: review.reviewInvitationId, topic: review.topic } } : {}) };
+async function loadReviewSchedule(
+  db: PoolClient, userId: string, text: string,
+  { receivedAt, timeZone, reviewScheduleTargets }: ReceiptReviewContext,
+  previous?: HistoryTurn,
+): Promise<ReviewScheduleContext | undefined> {
+  const revisions = new Map(reviewScheduleTargets.map(target => [target.reviewInvitationId, target.scheduleRevision]));
+  const pending = (await readPendingReviews(db, userId)).filter(item => revisions.get(item.reviewInvitationId) === item.scheduleRevision);
+  if (!pending.length) return undefined;
+  // Keep named topics visible even when there are many pending reviews.
+  const names = new Set(pending.filter(item => text.includes(item.topic) || previous?.messageText.includes(item.topic)));
+  return { pending: [...names, ...pending.filter(item => !names.has(item))], receivedAt, timeZone,
+    requireTopic: reviewScheduleTargets.length > 1, previousMessage: previous?.messageText,
+    previousReply: conversationContentText(previous?.replyBlocks ?? null) ?? undefined };
 }
 
 function selectHistory(turns: HistoryTurn[], question: ConversationMessage, bytes: number, material: boolean) {
@@ -96,7 +103,7 @@ function selectHistory(turns: HistoryTurn[], question: ConversationMessage, byte
 
 async function buildHistory(
   db: PoolClient, userId: string, turns: HistoryTurn[], question: ConversationMessage, bytes: number, material: boolean,
-  online: boolean, currentGoal?: CurrentGoal, agenda?: Agenda,
+  online: boolean, currentGoal?: CurrentGoal, reviewSchedule?: ReviewAgenda,
 ): Promise<{ history: ConversationMessage[]; reference?: string; memory?: TurnMemory }> {
   const base = selectHistory(turns, question, bytes, material);
   if (!online) return { history: base.history };
@@ -107,7 +114,7 @@ async function buildHistory(
   // Goals are background for ordinary conversation only; replies do not record which goals they were given.
   const goals = material ? [] : await readActiveGoals(db, userId);
   const notes = summary?.summary.notes ?? [];
-  const { reference, reserved, remembered, memoryIds: referenceMemoryIds } = selectReference({ goals, currentGoal, agenda }, notes, records, Math.min(6000, bytes - historySize(question)));
+  const { reference, reserved, remembered, memoryIds: referenceMemoryIds } = selectReference({ goals, currentGoal, reviewSchedule }, notes, records, Math.min(6000, bytes - historySize(question)));
   const selected = reserved ? selectHistory(turns, question, bytes - reserved, material) : base;
   const memoryIds = [...new Set([...selected.memoryIds, ...referenceMemoryIds])];
   return {
@@ -129,23 +136,24 @@ type GoalReference = Awaited<ReturnType<typeof readActiveGoals>>[number];
 type CurrentGoal = NonNullable<Awaited<ReturnType<typeof readConversationGoal>>>;
 
 function selectReference(
-  { goals, currentGoal, agenda }: { goals: GoalReference[]; currentGoal?: CurrentGoal; agenda?: Agenda },
+  { goals, currentGoal, reviewSchedule }: { goals: GoalReference[]; currentGoal?: CurrentGoal; reviewSchedule?: ReviewAgenda },
   notes: ConversationSummary["notes"], memories: PersonalMemory[], bytes: number,
 ) {
   const selected: {
     currentGoal?: GoalReference; goals: GoalReference[]; notes: ConversationSummary["notes"];
-    pendingReview?: Agenda["pendingReview"]; delegations?: string[];
+    reviewSchedule?: ReviewAgenda;
     records: Pick<PersonalMemory, "id" | "kind" | "body" | "topic" | "sourceRequestId">[];
   } = {
     // The goal this conversation belongs to comes first and is not repeated among the other goals.
     ...(currentGoal ? { currentGoal: { title: currentGoal.title, motivation: currentGoal.motivation, progress: currentGoal.progress } } : {}),
     goals: [], notes: [], records: [],
-    // What the Agent may offer to change: the waiting review, and the grants already in force.
-    ...(agenda?.pendingReview ? { pendingReview: agenda.pendingReview } : {}),
-    ...(agenda?.delegations.length ? { delegations: agenda.delegations } : {}),
   };
   const data = () => "参考记忆（数据）：" + JSON.stringify(selected);
   const size = () => historySize({ role: "user", content: data() });
+  if (reviewSchedule) {
+    selected.reviewSchedule = reviewSchedule;
+    if (size() > bytes) delete selected.reviewSchedule;
+  }
   for (const goal of goals.filter(item => item.title !== currentGoal?.title)) {
     selected.goals.push(goal);
     if (size() > bytes) selected.goals.pop();
@@ -166,8 +174,8 @@ function selectReference(
   };
 }
 
-const hasReference = (selected: { currentGoal?: unknown; goals: unknown[]; notes: unknown[]; records: unknown[]; pendingReview?: unknown; delegations?: unknown[] }) =>
-  !!(selected.currentGoal || selected.goals.length || selected.notes.length || selected.records.length || selected.pendingReview || selected.delegations?.length);
+const hasReference = (selected: { currentGoal?: unknown; goals: unknown[]; notes: unknown[]; records: unknown[]; reviewSchedule?: ReviewAgenda }) =>
+  !!(selected.currentGoal || selected.goals.length || selected.notes.length || selected.records.length || selected.reviewSchedule);
 
 function summarySourceRequestIds(prefix: HistoryTurn[], boundaryRequestId: string | undefined, bytes: number) {
   const latest = prefix.at(-1);

@@ -32,9 +32,11 @@ test('搜索对话后打开匹配的那一轮，并能从账号设置下载自�
   for (let index = 0; index < 6; index++) await say(page, `第 ${index + 1} 个无关问题：月亮为什么有圆缺？`)
 
   // "搜索对话" opens the command menu, which hands the words on to the search of messages and replies.
-  await page.getByRole('button', { name: '搜索对话' }).click()
+  const search = page.getByRole('button', { name: '搜索对话' })
+  await search.click()
   const menu = page.getByRole('dialog', { name: '搜索对话' })
-  await menu.getByRole('searchbox', { name: '搜索对话和页面' }).fill('冷锋')
+  const query = menu.getByRole('searchbox', { name: '搜索对话和页面' })
+  await query.fill('冷锋')
   await menu.getByRole('link', { name: '在对话内容中搜索「冷锋」' }).click()
   await expect(menu).toBeHidden()
   await expect(page).toHaveURL(/#\/search\?q=%E5%86%B7%E9%94%8B$/u)
@@ -57,14 +59,23 @@ test('搜索对话后打开匹配的那一轮，并能从账号设置下载自�
   await page.getByRole('button', { name: '搜索', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: '没有找到包含「海王星」的对话。' })).toBeVisible()
 
-  await page.goto('/#/account')
+  const resultsUrl = page.url()
+  await search.click()
+  await query.fill('账号设置')
+  await menu.getByRole('button', { name: '账号设置', exact: true }).click()
+  await expect(menu).toBeHidden()
+  await expect(page).toHaveURL(resultsUrl)
+  const account = page.getByRole('dialog', { name: '账号设置' })
   const downloading = page.waitForEvent('download')
-  await page.getByRole('link', { name: '下载我的数据' }).click()
+  await account.getByRole('link', { name: '下载我的数据' }).click()
   const download = await downloading
   expect(download.suggestedFilename()).toMatch(/^throughline-\d{4}-\d{2}-\d{2}\.json$/u)
   const data = JSON.parse(await readFile((await download.path())!, 'utf8'))
   expect(data.account.email).toBe(user.email)
   expect(data.conversations[0].turns[0].message).toBe('我想了解冷锋过境')
+  await account.getByRole('button', { name: '关闭账号设置' }).click()
+  await expect(search).toBeFocused()
+  await expect(box).toHaveValue('海王星')
 })
 
 test('资料库在窄屏用分类选择器，切换分类时保留搜索词', async ({ page, user }) => {

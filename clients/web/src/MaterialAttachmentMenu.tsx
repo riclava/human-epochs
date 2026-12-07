@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type RefObject } from 'react'
 import { DocumentReadError, pagesText, readDocument, type DocumentText } from './document-text'
 import { icons } from './icons'
 import { PdfAttachmentForm, TextAttachmentForm } from './MaterialAttachmentForms'
 import { SavedMaterialChooser } from './MaterialAttachmentSources'
 import { attachmentLabel, type Attachment } from './material-draft'
-import { useDismiss } from './ui'
+import { ActionPopover, DialogHeading, Modal } from './ui/overlays'
+import { Button, FileInput } from './ui/controls'
+import { Box, ListItem, Paragraph, UnorderedList } from './ui/elements'
 import './material-attachment.css'
 
 const acceptedFiles = '.txt,.md,.markdown,.pdf,.docx,text/plain,text/markdown,application/pdf,'
@@ -69,9 +70,11 @@ export function MaterialAttachmentMenu({ userId, budget, inDiscussion, disabled,
   const fileInput = useRef<HTMLInputElement>(null)
   const localOpener = useRef<HTMLButtonElement>(null)
   const opener = triggerRef ?? localOpener
-  const menu = useRef<HTMLDivElement>(null)
+  const uploadButton = useRef<HTMLButtonElement>(null)
   const statusPanel = useRef<HTMLDivElement>(null)
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
+  const restoreMenuFocus = useRef(true)
+  const restoreModalFocus = useRef(true)
   const reading = useRef<AbortController | null>(null)
   const room = Math.max(0, budget.text)
   const full = budget.sources <= 0 || room === 0
@@ -82,14 +85,15 @@ export function MaterialAttachmentMenu({ userId, budget, inDiscussion, disabled,
   useLayoutEffect(() => { current.current = { room, full, disabled, onAttach } }, [room, full, disabled, onAttach])
   useEffect(() => () => reading.current?.abort(), [])
 
-  const closeMenu = useCallback((restoreFocus: boolean) => {
+  function closeMenu(restoreFocus: boolean) {
+    restoreMenuFocus.current = restoreFocus
     setMenuOpen(false)
     if (restoreFocus) opener.current?.focus()
-  }, [opener])
-  useDismiss(menuOpen, closeMenu, [opener, menu])
+  }
+
   useLayoutEffect(() => {
     const trigger = opener.current
-    const panel = menuOpen ? menu.current : statusPanel.current
+    const panel = statusPanel.current
     if (!trigger || !panel) return
     const place = () => placeMaterialPanel(trigger, panel)
     place()
@@ -101,17 +105,6 @@ export function MaterialAttachmentMenu({ userId, budget, inDiscussion, disabled,
     window.visualViewport?.addEventListener('scroll', place, { signal })
     return () => update.abort()
   }, [menuOpen, working, fileError, inlineId, editingName, opener])
-  useLayoutEffect(() => {
-    if (menuOpen) menu.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
-  }, [menuOpen])
-
-  useLayoutEffect(() => {
-    const element = dialog.current
-    if (!pane || !element || element.open) return
-    element.returnValue = ''
-    element.showModal()
-    element.querySelector<HTMLElement>('[data-material-focus]')?.focus({ preventScroll: true })
-  }, [pane])
 
   function openEditor(kind: InlineAttachmentKind) {
     closeMenu(false)
@@ -125,9 +118,15 @@ export function MaterialAttachmentMenu({ userId, budget, inDiscussion, disabled,
   }
 
   function attach(attachment: Attachment) {
-    if (!dialog.current?.open || full || disabled) return
-    dialog.current.close('attached')
+    if (!pane || full || disabled) return
+    restoreModalFocus.current = false
+    setPane(null)
     onAttach(attachment)
+  }
+
+  function openPane(next: Pane) {
+    restoreModalFocus.current = true
+    setPane(next)
   }
 
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
@@ -155,13 +154,13 @@ export function MaterialAttachmentMenu({ userId, budget, inDiscussion, disabled,
 
       setFileStatus(null)
       if (document.kind === 'pdf' && document.pages.length > 1) {
-        setPane({ kind: 'file', document })
+        openPane({ kind: 'file', document })
         return
       }
       const text = document.kind === 'text' ? document.text.trim() : pagesText(document.pages, 1, 1)
       if (!text) throw new DocumentReadError('no_text')
       if (text.length > latest.room) {
-        setPane({ kind: 'file', document })
+        openPane({ kind: 'file', document })
       } else {
         latest.onAttach({ label: attachmentLabel(text, document.name), text })
       }
@@ -183,47 +182,50 @@ export function MaterialAttachmentMenu({ userId, budget, inDiscussion, disabled,
     opener.current?.focus({ preventScroll: true })
   }
 
-  return <div className="material-attachment" onBlur={event => {
-    if (menuOpen && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) closeMenu(false)
-  }}>
-    <button ref={opener} type="button" className="attach-material icon-button" disabled={disabled || editingName} aria-disabled={working || undefined}
-      aria-label="添加材料" title="添加材料" aria-expanded={menuOpen || !!inlineId} aria-controls={inlineId ?? id + '-menu'} onClick={() => {
-        if (working) return
-        if (inlineId) { onCloseEditor(); return }
-        setFileStatus(null)
-        setMenuOpen(open => !open)
-      }}>{icons.materialAdd}</button>
-    <input ref={fileInput} type="file" aria-label="上传材料文件" accept={acceptedFiles} hidden
+  return <Box className="material-attachment">
+    <ActionPopover open={menuOpen} className="material-menu" id={id + '-menu'} align="start" sideOffset={8}
+      onOpenChange={(open, details) => {
+        if (open && (working || inlineId)) {
+          details.cancel()
+          if (!working && inlineId) onCloseEditor()
+          return
+        }
+        if (open) setFileStatus(null)
+        restoreMenuFocus.current = details.reason === 'escape-key' || details.reason === 'trigger-press'
+        setMenuOpen(open)
+      }}
+      initialFocus={() => uploadButton.current ?? false} finalFocus={() => restoreMenuFocus.current ? opener.current : false}
+      trigger={<Button ref={opener} type="button" className="attach-material icon-button" disabled={disabled || editingName}
+        aria-disabled={working || undefined} aria-label="添加材料" title="添加材料" aria-expanded={menuOpen || !!inlineId}
+        aria-controls={inlineId ?? id + '-menu'}>{icons.materialAdd}</Button>}>
+      {full ? <Paragraph role="status">这段讨论的材料已达上限。结束讨论后可以添加新材料。</Paragraph> : <UnorderedList>
+        <ListItem><Button ref={uploadButton} type="button" onClick={pickFile}>{icons.materialFile}上传文件</Button></ListItem>
+        <ListItem><Button type="button" onClick={() => openEditor('text')}>{icons.materialPaste}粘贴原文</Button></ListItem>
+        <ListItem><Button type="button" onClick={() => openEditor('page')}>{icons.materialLink}添加网页</Button></ListItem>
+        <ListItem><Button type="button" onClick={() => { closeMenu(false); openPane({ kind: 'saved' }) }}>{icons.library}选择已保存材料</Button></ListItem>
+      </UnorderedList>}
+    </ActionPopover>
+    <FileInput ref={fileInput} aria-label="上传材料文件" accept={acceptedFiles} hidden
       onChange={event => void readFile(event)} />
-    <div className="material-menu" id={id + '-menu'} ref={menu} hidden={!menuOpen}>
-      {full ? <p role="status">这段讨论的材料已达上限。结束讨论后可以添加新材料。</p> : <ul>
-          <li><button type="button" onClick={pickFile}>{icons.materialFile}上传文件</button></li>
-          <li><button type="button" onClick={() => openEditor('text')}>{icons.materialPaste}粘贴原文</button></li>
-          <li><button type="button" onClick={() => openEditor('page')}>{icons.materialLink}添加网页</button></li>
-          <li><button type="button" onClick={() => { closeMenu(false); setPane({ kind: 'saved' }) }}>{icons.library}选择已保存材料</button></li>
-        </ul>}
-    </div>
-    {!menuOpen && !inlineId && !editingName && fileStatus && <div className="material-file-status" ref={statusPanel}>
-      {working && <><p role="status">{fileStatus.progress}</p><button type="button" onClick={cancelFile}>取消读取</button></>}
-      {fileError && <><p role="alert">{fileError}</p><button type="button" disabled={disabled || full} onClick={pickFile}>重新选择文件</button>
-        <button type="button" className="quiet" onClick={cancelFile}>关闭</button></>}
-    </div>}
-    {createPortal(<dialog ref={dialog} className="material-attachment-dialog" aria-labelledby={id + '-title'} onClose={() => {
-      setPane(null)
-      if (dialog.current?.returnValue !== 'attached') opener.current?.focus({ preventScroll: true })
-    }}>
+    {!menuOpen && !inlineId && !editingName && fileStatus && <Box className="material-file-status" ref={statusPanel}>
+      {working && <><Paragraph role="status">{fileStatus.progress}</Paragraph><Button type="button" onClick={cancelFile}>取消读取</Button></>}
+      {fileError && <><Paragraph role="alert">{fileError}</Paragraph><Button type="button" disabled={disabled || full} onClick={pickFile}>重新选择文件</Button>
+        <Button type="button" className="quiet" onClick={cancelFile}>关闭</Button></>}
+    </Box>}
+    <Modal ref={dialog} open={!!pane} onOpenChange={open => { if (!open) setPane(null) }}
+      initialFocus={() => dialog.current?.querySelector<HTMLElement>('[data-material-focus]') ?? true}
+      finalFocus={() => restoreModalFocus.current ? opener.current : false}
+      className="ui-dialog material-attachment-dialog" aria-labelledby={id + '-title'}>
       {pane && <>
-        <header className="material-dialog-heading">
-          <h2 id={id + '-title'}>{paneTitle(pane)}</h2>
-          <button type="button" className="quiet material-close" aria-label="关闭材料窗口" title="关闭"
-            onClick={() => dialog.current?.close()}>{icons.materialClose}</button>
-        </header>
-        {pane.kind === 'saved' && <SavedMaterialChooser userId={userId} room={room} inDiscussion={inDiscussion}
-          onUnauthorized={onUnauthorized} onAttach={attach} />}
+        <DialogHeading id={id + '-title'} title={paneTitle(pane)} closeLabel="关闭材料窗口" onClose={() => setPane(null)} />
+        {pane.kind === 'saved' && <Box className="ui-dialog-body ui-dialog-fields">
+          <SavedMaterialChooser userId={userId} room={room} inDiscussion={inDiscussion}
+            onUnauthorized={onUnauthorized} onAttach={attach} />
+        </Box>}
         {pane.kind === 'file' && (pane.document.kind === 'pdf'
           ? <PdfAttachmentForm document={pane.document} room={room} onAttach={attach} />
           : <TextAttachmentForm initialText={pane.document.text} initialLabel={pane.document.name} room={room} onAttach={attach} />)}
       </>}
-    </dialog>, document.body)}
-  </div>
+    </Modal>
+  </Box>
 }

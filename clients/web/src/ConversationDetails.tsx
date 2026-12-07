@@ -4,6 +4,9 @@ import { conversationContentText } from '../../../src/contracts/conversation'
 import type { ConversationSnapshot, ConversationTurn, ReviewQuestionTurn } from '../../../src/contracts/conversation'
 import { icons } from './icons'
 import { conversationTurnHref, libraryHref } from './routes'
+import { DialogHeading, Modal } from './ui/overlays'
+import { Button, Link } from './ui/controls'
+import { Aside, Box, Heading, Inline, ListItem, Paragraph, Section, SmallText, UnorderedList } from './ui/elements'
 import './conversation-details.css'
 
 interface DetailsProps {
@@ -31,45 +34,38 @@ export function useWideConversationDetails() {
 
 export function ConversationDetails(props: DetailsProps) {
   if (!props.wide) return <DetailsDialog {...props} />
-  return props.open && <aside id={props.id} className="conversation-details-slot" aria-label="对话详情">
-    <div className="conversation-details-card">
-      <h2 className="sr-only">对话详情</h2>
+  return props.open && <Aside id={props.id} className="conversation-details-slot" aria-label="对话详情">
+    <Box className="conversation-details-card">
+      <Heading level={2} className="sr-only">对话详情</Heading>
       <DetailsContent {...props} />
-    </div>
-  </aside>
+    </Box>
+  </Aside>
 }
 
 function DetailsDialog({ id, open, toggle, onClose, onAddMaterials, snapshot, goalTitle }: DetailsProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(true)
   const headingId = id + '-heading'
   useLayoutEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    if (open && !element.open) element.showModal()
-    else if (!open && element.open) element.close()
+    if (open) returnFocus.current = true
   }, [open])
 
   function dismiss(restoreFocus: boolean) {
-    dialog.current?.close()
-    if (restoreFocus) toggle.current?.focus()
+    returnFocus.current = restoreFocus
     onClose()
   }
 
-  return <dialog ref={dialog} id={id} aria-labelledby={headingId} className="conversation-details-dialog"
-    onCancel={event => { event.preventDefault(); dismiss(true) }}
-    onClick={event => { if (event.target === event.currentTarget) dismiss(true) }}>
-    <div className="conversation-details-card">
-      <header className="conversation-details-dialog-heading">
-        <h2 id={headingId}>对话详情</h2>
-        <button type="button" className="quiet conversation-details-icon" autoFocus aria-label="关闭对话详情"
-          onClick={() => dismiss(true)}>{icons.materialClose}</button>
-      </header>
-      {open && <DetailsContent snapshot={snapshot} goalTitle={goalTitle} onSelect={() => dismiss(false)} onAddMaterials={onAddMaterials && (() => {
+  return <Modal open={open} onOpenChange={next => { if (!next) dismiss(true) }} id={id} aria-labelledby={headingId}
+    className="ui-dialog conversation-details-dialog" dismissOnOutside initialFocus={closeButton}
+    finalFocus={() => returnFocus.current ? toggle.current : false}>
+    <DialogHeading id={headingId} title="对话详情" closeRef={closeButton} onClose={() => dismiss(true)} />
+    {open && <Box className="ui-dialog-body conversation-details-dialog-body">
+      <DetailsContent snapshot={snapshot} goalTitle={goalTitle} onSelect={() => dismiss(false)} onAddMaterials={onAddMaterials && (() => {
         dismiss(false)
         onAddMaterials()
-      })} />}
-    </div>
-  </dialog>
+      })} />
+    </Box>}
+  </Modal>
 }
 
 function summarizeTurns(turns: readonly ConversationTurn[]) {
@@ -106,48 +102,50 @@ function DetailsContent({ snapshot, goalTitle, onSelect, onAddMaterials }: Detai
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     onSelect?.()
     if (!requestId || event.currentTarget.hash !== window.location.hash) return
-    const target = document.getElementById('turn-' + requestId)
-    target?.scrollIntoView({ block: 'center' })
-    target?.focus({ preventScroll: true })
+    requestAnimationFrame(() => {
+      const target = document.getElementById('turn-' + requestId)
+      target?.scrollIntoView({ block: 'center' })
+      target?.focus({ preventScroll: true })
+    })
   }
 
   return <>
-    <section className="conversation-details-section">
-      <h3>学习目标</h3>
-      <a className="conversation-details-entry" href={libraryHref('goals')} onClick={navigate}>
-        {icons.bookmark}<span title={goalTitle}>{goalTitle ?? '查看学习目标'}</span>
-      </a>
-    </section>
-    <section className="conversation-details-section">
-      <h3>练习与复习</h3>
-      {latestQuestion && <a className="conversation-details-entry" href={conversationTurnHref(conversationId, latestQuestion.requestId)}
+    <Section className="conversation-details-section">
+      <Heading level={3}>学习目标</Heading>
+      <Link className="conversation-details-entry" href={libraryHref('goals')} onClick={navigate}>
+        {icons.bookmark}<Inline title={goalTitle}>{goalTitle ?? '查看学习目标'}</Inline>
+      </Link>
+    </Section>
+    <Section className="conversation-details-section">
+      <Heading level={3}>练习与复习</Heading>
+      {latestQuestion && <Link className="conversation-details-entry" href={conversationTurnHref(conversationId, latestQuestion.requestId)}
         onClick={event => navigate(event, latestQuestion.requestId)}>
-        {icons.book}<span title={conversationContentText(latestQuestion.questionBlocks) ?? undefined}>{needsAnswer ? '继续作答' : '查看上次练习'}</span>
-      </a>}
-      {reviewInvitation ? <a className="conversation-details-entry" href="#/today" onClick={navigate}>
-        {icons.today}<span title={reviewInvitation.topic}>{reviewInvitation.topic}</span><small>待复习</small>
-      </a> : followupRequestId && <a className="conversation-details-entry" href={conversationTurnHref(conversationId, followupRequestId)}
-        onClick={event => navigate(event, followupRequestId)}>{icons.check}<span>已安排下次复习</span></a>}
-      {!latestQuestion && !reviewInvitation && !followupRequestId && <p className="conversation-details-empty">本对话还没有练习</p>}
-    </section>
-    <section className="conversation-details-section">
-      <div className="conversation-details-section-heading">
-        <h3>材料</h3>
-        {onAddMaterials && <button type="button" className="quiet conversation-details-icon" aria-label="添加对话材料" title="添加对话材料"
-          onClick={onAddMaterials}>{icons.materialAdd}</button>}
-      </div>
-      {sources.length > 0 && <ul className="conversation-details-sources">
-        {sources.map(source => <li key={source.id}>
-          <a className="conversation-details-entry" href={conversationTurnHref(conversationId, source.requestId)}
+        {icons.book}<Inline title={conversationContentText(latestQuestion.questionBlocks) ?? undefined}>{needsAnswer ? '继续作答' : '查看上次练习'}</Inline>
+      </Link>}
+      {reviewInvitation ? <Link className="conversation-details-entry" href="#/today" onClick={navigate}>
+        {icons.today}<Inline title={reviewInvitation.topic}>{reviewInvitation.topic}</Inline><SmallText>待复习</SmallText>
+      </Link> : followupRequestId && <Link className="conversation-details-entry" href={conversationTurnHref(conversationId, followupRequestId)}
+        onClick={event => navigate(event, followupRequestId)}>{icons.check}<Inline>已安排下次复习</Inline></Link>}
+      {!latestQuestion && !reviewInvitation && !followupRequestId && <Paragraph className="conversation-details-empty">本对话还没有练习</Paragraph>}
+    </Section>
+    <Section className="conversation-details-section">
+      <Box className="conversation-details-section-heading">
+        <Heading level={3}>材料</Heading>
+        {onAddMaterials && <Button type="button" className="quiet conversation-details-icon" aria-label="添加对话材料" title="添加对话材料"
+          onClick={onAddMaterials}>{icons.materialAdd}</Button>}
+      </Box>
+      {sources.length > 0 && <UnorderedList className="conversation-details-sources">
+        {sources.map(source => <ListItem key={source.id}>
+          <Link className="conversation-details-entry" href={conversationTurnHref(conversationId, source.requestId)}
             onClick={event => navigate(event, source.requestId)}>
-            {source.isWeb ? icons.materialLink : icons.materialFile}<span title={source.label}>{source.label}</span>
-          </a>
-        </li>)}
-      </ul>}
-      {sources.length === 0 && <p className="conversation-details-empty">本对话还没有材料</p>}
-      <a className="conversation-details-entry conversation-details-library" href={libraryHref('materials')} onClick={navigate}>
-        {icons.library}<span>全部材料</span>
-      </a>
-    </section>
+            {source.isWeb ? icons.materialLink : icons.materialFile}<Inline title={source.label}>{source.label}</Inline>
+          </Link>
+        </ListItem>)}
+      </UnorderedList>}
+      {sources.length === 0 && <Paragraph className="conversation-details-empty">本对话还没有材料</Paragraph>}
+      <Link className="conversation-details-entry conversation-details-library" href={libraryHref('materials')} onClick={navigate}>
+        {icons.library}<Inline>全部材料</Inline>
+      </Link>
+    </Section>
   </>
 }

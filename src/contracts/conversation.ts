@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { delegableMemoryKinds, delegationActionLabels, delegationActions, delegationLimits, delegationProposalLimits } from './delegation.js'
+import type { ReviewScheduleOutcome } from './learning.js'
 import { goalNoteLimit, goalProgressProposalLimit, goalTitleLimit } from './learning-goal.js'
 import type { PersonalMemorySnapshot } from './personal-memory.js'
 
@@ -39,14 +39,26 @@ export const conversationMaterialSelectionSchema = z.strictObject({
 })
 export type ConversationMaterialSelection = z.infer<typeof conversationMaterialSelectionSchema>
 
+const timeZoneSchema = z.string().max(100).refine(value => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+})
+
 export const sendConversationCommandSchema = z.strictObject({
   conversationId: requestId,
   requestId,
   messageText: clean(conversationTextLimit),
+  timeZone: timeZoneSchema.optional(),
   materialSelection: conversationMaterialSelectionSchema.optional(),
   reviewInvitationId: requestId.optional(),
   // A new conversation can start under one of the user's goals. Ignored once the conversation exists.
   goalId: requestId.optional(),
+  // The project or folder where the first message creates the conversation.
+  locationId: requestId.optional(),
 }).refine(message => !(message.reviewInvitationId && message.materialSelection))
 export type SendConversationCommand = z.infer<typeof sendConversationCommandSchema>
 
@@ -138,26 +150,13 @@ const goalProgressFields = {
   progress: z.string().trim().min(1).max(goalProgressProposalLimit),
 }
 const goalProgressBlock = z.strictObject({ ...goalProgressFields, goalId: z.uuid().optional() })
-// A grant the Agent suggests after the user asked it to do something without asking each time. The server fills in the
-// goal a progress grant is for; nothing is granted until the user accepts.
-const delegationProposalFields = {
-  kind: z.literal('delegation_proposal'),
-  action: z.enum(delegationActions),
-  days: z.int().min(1).max(delegationLimits.days),
-  maxUses: z.int().min(1).max(delegationLimits.uses),
-  memoryKinds: z.array(z.enum(delegableMemoryKinds)).min(1).max(2).optional(),
-  reason: z.string().trim().max(delegationProposalLimits.reason).default(''),
-}
-const delegationProposalBlock = z.strictObject({ ...delegationProposalFields, goalId: z.uuid().optional() })
-// Moving the user's pending review. The server fills in which review; under a grant it moves at once.
-const reviewScheduleFields = {
-  kind: z.literal('review_schedule_proposal'),
-  afterDays: z.int().min(1).max(30),
-}
-const reviewScheduleBlock = z.strictObject({ ...reviewScheduleFields, reviewInvitationId: z.uuid().optional(), topic: z.string().optional() })
+// The server binds a move to a pending review and resolves the requested date before publication.
+const reviewScheduleBlock = z.strictObject({
+  kind: z.literal('review_schedule'), dueAt: z.iso.datetime(), reviewInvitationId: z.uuid(), topic: clean(80),
+})
 
 export const conversationContentDraftSchema = z.discriminatedUnion('kind', [
-  textBlock, excerptBlock, eventLogBlock, diagramBlock, goalProposalBlock, goalProgressBlock, delegationProposalBlock, reviewScheduleBlock,
+  textBlock, excerptBlock, eventLogBlock, diagramBlock, goalProposalBlock, goalProgressBlock, reviewScheduleBlock,
 ])
 export const conversationContentSchema = z.array(z.discriminatedUnion('kind', [
   textBlock.extend({ id: z.uuid() }),
@@ -166,9 +165,7 @@ export const conversationContentSchema = z.array(z.discriminatedUnion('kind', [
   z.strictObject({ ...diagramFields, id: z.uuid() }).refine(block => !diagramProblem(block), { message: 'Invalid diagram edges' }),
   z.strictObject({ ...goalProposalFields, id: z.uuid() }),
   z.strictObject({ ...goalProgressFields, goalId: z.uuid(), id: z.uuid() }),
-  z.strictObject({ ...delegationProposalFields, goalId: z.uuid().optional(), id: z.uuid() })
-    .refine(block => (block.action === 'goal_progress') === !!block.goalId && (block.action === 'save_memory') === !!block.memoryKinds),
-  z.strictObject({ ...reviewScheduleFields, reviewInvitationId: z.uuid(), topic: z.string().min(1).max(80), id: z.uuid() }),
+  reviewScheduleBlock.extend({ id: z.uuid() }),
   z.strictObject({ kind: z.literal('unavailable'), id: z.uuid() }),
 ])).min(1).refine(blocks => new Set(blocks.map(block => block.id)).size === blocks.length)
 
@@ -179,8 +176,7 @@ export type EventLogBlock = Extract<ConversationContentDraft, { kind: 'event_log
 export type DiagramBlock = Extract<ConversationContentDraft, { kind: 'diagram' }>
 export type GoalProposalBlock = Extract<ConversationContentDraft, { kind: 'goal_proposal' }>
 export type GoalProgressBlock = Extract<ConversationContent[number], { kind: 'goal_progress_proposal' }>
-export type DelegationProposalBlock = Extract<ConversationContent[number], { kind: 'delegation_proposal' }>
-export type ReviewScheduleBlock = Extract<ConversationContent[number], { kind: 'review_schedule_proposal' }>
+export type ReviewScheduleBlock = Extract<ConversationContent[number], { kind: 'review_schedule' }>
 
 // The text view keeps every relation in order and lists nodes that have no relation, so it carries the whole diagram.
 export function diagramLines(block: Pick<DiagramBlock, 'nodes' | 'edges'>) {
@@ -213,8 +209,7 @@ export function conversationContentText(content: readonly ConversationContentDra
     // The model sees what it proposed, so it does not propose the same goal again.
     if (block.kind === 'goal_proposal') return [`（提议设为学习目标：${block.title}）`]
     if (block.kind === 'goal_progress_proposal') return [`（提议把目标进展更新为：${block.progress}）`]
-    if (block.kind === 'delegation_proposal') return [`（提议代办授权：${delegationActionLabels[block.action]}，${block.days} 天内最多 ${block.maxUses} 次）`]
-    if (block.kind === 'review_schedule_proposal') return [`（提议把复习改到 ${block.afterDays} 天后）`]
+    if (block.kind === 'review_schedule') return [`（请求调整复习「${block.topic}」的时间）`]
     return []
   }).join('\n\n') || null
 }
@@ -261,6 +256,7 @@ export interface ConversationListItem {
   updatedAt: string
   // The learning goal it belongs to.
   goalId: string | null
+  locationId: string | null
   // Kept at the top of the sidebar.
   pinned: boolean
   // Out of the sidebar and Today until the user writes in it again. The library still lists it.
@@ -290,6 +286,7 @@ export const conversationCommandSchema = z.discriminatedUnion('operation', [
   z.strictObject({ operation: z.literal('delete'), ...conversationCommandFields }),
   // Puts the conversation under one of the user's learning goals, or under none.
   z.strictObject({ operation: z.literal('set_goal'), ...conversationCommandFields, goalId: requestId.nullable() }),
+  z.strictObject({ operation: z.literal('set_location'), ...conversationCommandFields, locationId: requestId.nullable() }),
   // Pinning brings an archived conversation back; archiving takes the pin away.
   z.strictObject({ operation: z.literal('pin'), ...conversationCommandFields, pinned: z.boolean() }),
   z.strictObject({ operation: z.literal('archive'), ...conversationCommandFields, archived: z.boolean() }),
@@ -306,13 +303,13 @@ export interface ConversationSnapshot extends PersonalMemorySnapshot {
   title: string | null
   // The learning goal the conversation belongs to.
   goalId: string | null
+  locationId: string | null
   // Something here appeared after the user last read it, so the page that shows it marks it as read.
   unread: boolean
   mode: ConversationMode
   turns: ConversationTurn[]
   reviewInvitation?: ReviewInvitation
-  // Proposals in these replies that were carried out: by the user's own confirmation, or under a grant.
-  proposalOutcomes: Record<string, 'accepted' | 'delegated'>
+  reviewScheduleOutcomes: Record<string, ReviewScheduleOutcome>
 }
 
 export type ConversationProgress = 'reading_sources' | 'checking_citations'

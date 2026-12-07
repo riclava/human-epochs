@@ -4,7 +4,6 @@ import type { AgentSettings } from '../../contracts/agent-settings.js'
 import { memoryCandidateLimit, memoryExtractionSchema, type MemoryExtraction } from '../../contracts/personal-memory.js'
 import type { ModelClient } from '../../runtime/model.js'
 import { inTransaction } from '../../storage/transaction.js'
-import { applyDelegatedMemory } from '../delegations/actions.js'
 
 interface ExtractionJob {
   userId: string
@@ -87,7 +86,7 @@ async function extract(pool: Pool, job: ExtractionJob, model: ModelClient, setti
   })
 }
 
-async function publishExtraction(pool: Pool, job: ExtractionJob, candidates: Candidate[] | null, newId: () => string, now: Date) {
+async function publishExtraction(pool: Pool, job: ExtractionJob, candidates: Candidate[] | null, newId: () => string) {
   return inTransaction(pool, async db => {
     const { rows: [user] } = await db.query<{ revision: number; enabled: boolean }>(`
       SELECT memory_revision AS revision, memory_suggestions_enabled AS enabled FROM users WHERE id = $1 FOR UPDATE
@@ -111,23 +110,20 @@ async function publishExtraction(pool: Pool, job: ExtractionJob, candidates: Can
     `, [...claim, candidates !== null])
     if (!finished.rowCount) return 'stale_attempt'
     for (const candidate of candidates ?? []) {
-      const id = newId()
-      const inserted = await db.query(`
+      await db.query(`
         INSERT INTO personal_memory_candidates
           (user_id, id, source_request_id, fingerprint, kind, body, quote, reason, topic, suggested_for_tutoring)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         ON CONFLICT (user_id, fingerprint) DO NOTHING
-      `, [job.userId, id, job.sourceRequestId, candidateFingerprint(job.sourceRequestId, candidate.quote), candidate.kind,
+      `, [job.userId, newId(), job.sourceRequestId, candidateFingerprint(job.sourceRequestId, candidate.quote), candidate.kind,
         candidate.body, candidate.quote, candidate.reason, candidate.topic, candidate.tutoring])
-      // A kind the user let the Agent save is kept at once instead of waiting for confirmation.
-      if (inserted.rowCount) await applyDelegatedMemory(db, job.userId, { id, ...candidate }, job.sourceRequestId, now)
     }
     return candidates ? 'written' : 'retry'
   })
 }
 
 export async function processNextMemoryExtraction(
-  pool: Pool, config: ExtractionConfig, signal?: AbortSignal, newId: () => string = randomUUID, now: () => Date = () => new Date(),
+  pool: Pool, config: ExtractionConfig, signal?: AbortSignal, newId: () => string = randomUUID,
 ) {
   const { model, settings } = await config()
   if (!model || signal?.aborted) return false
@@ -135,6 +131,6 @@ export async function processNextMemoryExtraction(
   if (!job) return false
   const candidates = await extract(pool, job, model, settings, signal).catch(() => null)
   if (signal?.aborted) return true
-  await publishExtraction(pool, job, candidates, newId, now())
+  await publishExtraction(pool, job, candidates, newId)
   return true
 }

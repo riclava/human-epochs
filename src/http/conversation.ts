@@ -47,6 +47,7 @@ export function registerConversation(api: FastifyInstance, conversation: ReturnT
       event => request.log.info({ ...event, requestId }, "Conversation turn"));
     if (result.kind === "invalid_material") return reply.code(400).send({ message: "请重新选择可访问的材料。每段讨论最多保留 16 个来源，原文合计最多 32,000 个字符。" });
     if (result.kind === "invalid_review") return reply.code(409).send({ message: "这道复习题已不可用。请查看最新消息。" });
+    if (result.kind === "invalid_location") return reply.code(404).send({ reason: "invalid_location", message: "这个项目或目录已不可用。请重新选择位置后再发送。" });
     if (result.kind === "conflict") return reply.code(409).send({ message: result.message });
     if (result.kind === "deleted") return reply.code(410).send(deletedMessage);
 

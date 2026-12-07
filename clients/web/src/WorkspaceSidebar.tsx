@@ -1,17 +1,19 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import type { MouseEvent, ReactNode, RefObject } from 'react'
 import type { ConversationList, ConversationListItem } from '../../../src/contracts/conversation'
-import type { LearningGoal } from '../../../src/contracts/learning-goal'
 import type { User } from '../../../src/contracts/session'
 import { AccountMenu } from './AccountMenu'
-import { ConversationListPanel } from './ConversationListPanel'
+import { ConversationListPanel, type SidebarProjectControls } from './ConversationListPanel'
 import { icons } from './icons'
 import { libraryHref, libraryRoute } from './routes'
+import type { SettingsPanel } from './SettingsDialog'
 import { ariaShortcut, shortcutLabel, shortcuts } from './shortcuts'
+import { Modal } from './ui/overlays'
+import { Button, Link } from './ui/controls'
+import { Aside, Box, Header, Inline, Nav } from './ui/elements'
 import './workspace-sidebar.css'
 
 interface Destination { href: `#/${string}`; title: string; icon?: ReactNode }
-
 interface SidebarProps {
   user: User
   brand: ReactNode
@@ -21,15 +23,18 @@ interface SidebarProps {
   navigation: Destination[]
   collapsed: boolean
   navigationOpen: boolean
+  navigationToggle: RefObject<HTMLButtonElement | null>
   collapseToggle: RefObject<HTMLButtonElement | null>
   conversations: { items: ConversationListItem[]; loaded: boolean; error: boolean; replace: (list: ConversationList) => void; refresh: () => void }
-  goals: LearningGoal[] | null
+  conversationLocations: SidebarProjectControls
   conversationId: string | null
+  onMoveConversation: (item: ConversationListItem, onMoved?: () => void, fallback?: HTMLElement | null) => void
   onToggleCollapsed: () => void
   onNavigationOpen: (open: boolean) => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void
   onStartConversation: () => void
   onSearch: () => void
+  onOpenSettings: (panel: SettingsPanel, opener: HTMLElement | null) => void
   onSignOut: () => void
   onUnauthorized: () => void
 }
@@ -70,160 +75,155 @@ const studyDestinations = [
 
 function StartConversationButton({ iconOnly, onClick }: { iconOnly?: boolean; onClick: () => void }) {
   const shortcut = shortcuts.newConversation
-  return <button type="button" className={iconOnly ? 'sidebar-icon quiet' : 'workspace-link new-conversation'} onClick={onClick}
+  return <Button type="button" className={iconOnly ? 'sidebar-icon quiet' : 'workspace-link new-conversation'} onClick={onClick}
     aria-label={iconOnly ? '新对话' : undefined} aria-keyshortcuts={ariaShortcut(shortcut)} title={`新对话（${shortcutLabel(shortcut)}）`}>
     {icons.newConversation}
-    {!iconOnly && <span className="workspace-link-label">新对话</span>}
-  </button>
+    {!iconOnly && <Inline className="workspace-link-label">新对话</Inline>}
+  </Button>
 }
 
 function WorkspaceHome({ home, brand, onNavigate }: Pick<SidebarProps, 'home' | 'brand' | 'onNavigate'>) {
-  return <a className="sidebar-home" href={home.href} onClick={onNavigate} aria-label={'Throughline ' + home.title}>{brand}</a>
+  return <Link className="sidebar-home" href={home.href} onClick={onNavigate} aria-label={'Throughline ' + home.title}>{brand}</Link>
 }
 
 function SearchButton({ onSearch }: Pick<SidebarProps, 'onSearch'>) {
-  return <button type="button" className="sidebar-icon quiet" onClick={onSearch} aria-label="搜索对话" aria-haspopup="dialog"
-    aria-keyshortcuts={ariaShortcut(shortcuts.commandMenu)} title={`搜索对话（${shortcutLabel(shortcuts.commandMenu)}）`}>{icons.search}</button>
+  return <Button type="button" className="sidebar-icon quiet" onClick={event => {
+    event.currentTarget.focus()
+    onSearch()
+  }} aria-label="搜索对话" aria-haspopup="dialog"
+    aria-keyshortcuts={ariaShortcut(shortcuts.commandMenu)} title={`搜索对话（${shortcutLabel(shortcuts.commandMenu)}）`}>{icons.search}</Button>
 }
 
-function ConversationHistory({ user, conversations, goals, conversationId, onNavigate, onUnauthorized, unreadOnly = false }:
-  Pick<SidebarProps, 'user' | 'conversations' | 'goals' | 'conversationId' | 'onNavigate' | 'onUnauthorized'> & { unreadOnly?: boolean }) {
-  return <ConversationListPanel userId={user.id} items={conversations.items} goals={goals} loaded={conversations.loaded}
+function ConversationHistory({ user, conversations, conversationLocations, conversationId, onNavigate, onUnauthorized, onMoveConversation,
+  unreadOnly = false }: Pick<SidebarProps, 'user' | 'conversations' | 'conversationLocations' | 'conversationId' | 'onNavigate' | 'onUnauthorized' |
+  'onMoveConversation'> & { unreadOnly?: boolean }) {
+  return <ConversationListPanel userId={user.id} items={conversations.items} loaded={conversations.loaded}
     error={conversations.error} currentId={conversationId} unreadOnly={unreadOnly} onReplace={conversations.replace}
-    onRefresh={conversations.refresh} onNavigate={onNavigate} onUnauthorized={onUnauthorized} />
+    onRefresh={conversations.refresh} onNavigate={onNavigate} onUnauthorized={onUnauthorized} onMoveConversation={onMoveConversation}
+    {...conversationLocations} />
 }
 
-function VerificationNotice({ user, onNavigate }: Pick<SidebarProps, 'user' | 'onNavigate'>) {
+function VerificationNotice({ user, onOpenSettings }: Pick<SidebarProps, 'user' | 'onOpenSettings'>) {
   return user.emailVerified === false
-    ? <a className="sidebar-notice" href="#/account" onClick={onNavigate}>邮箱还没有确认</a>
+    ? <Button type="button" className="quiet sidebar-notice" aria-haspopup="dialog" onClick={event => {
+      onOpenSettings('account', event.currentTarget)
+    }}>邮箱还没有确认</Button>
     : null
 }
 
-function DrawerContent({ user, hash, current, navigation, conversations, goals, conversationId,
-  onNavigate, onStartConversation, onSearch, onSignOut, onUnauthorized }: SidebarProps) {
-  return <div className="sidebar-content" id="workspace-navigation">
-    <nav aria-label="主导航" className="sidebar-nav">
-      <div className="sidebar-actions">
+function DrawerContent({ user, current, navigation, conversations, conversationLocations, conversationId,
+  onNavigate, onStartConversation, onSearch, onOpenSettings, onSignOut, onUnauthorized, onMoveConversation }: SidebarProps) {
+  return <Box className="sidebar-content" id="workspace-navigation">
+    <Nav aria-label="主导航" className="sidebar-nav">
+      <Box className="sidebar-actions">
         <StartConversationButton onClick={onStartConversation} />
         <SearchButton onSearch={onSearch} />
-      </div>
-      <ConversationHistory {...{ user, conversations, goals, conversationId, onNavigate, onUnauthorized }} />
-      <div className="sidebar-destinations">
-        {navigation.map(page => <a key={page.href} className="workspace-link" href={page.href}
+      </Box>
+      <ConversationHistory {...{ user, conversations, conversationLocations, conversationId, onNavigate, onUnauthorized, onMoveConversation }} />
+      <Box className="sidebar-destinations">
+        {navigation.map(page => <Link key={page.href} className="workspace-link" href={page.href}
           aria-current={page.href === current.href ? 'page' : undefined} onClick={onNavigate}>
-          {page.icon}<span className="workspace-link-label">{page.title}</span>
-        </a>)}
-      </div>
-    </nav>
-    <div className="sidebar-footer">
-      <VerificationNotice {...{ user, onNavigate }} />
-      <AccountMenu user={user} currentHash={hash} collapsed={false} onNavigate={onNavigate} onSignOut={onSignOut} />
-    </div>
-  </div>
+          {page.icon}<Inline className="workspace-link-label">{page.title}</Inline>
+        </Link>)}
+      </Box>
+    </Nav>
+    <Box className="sidebar-footer">
+      <VerificationNotice {...{ user, onOpenSettings }} />
+      <AccountMenu user={user} collapsed={false} onOpenSettings={onOpenSettings} onSignOut={onSignOut} />
+    </Box>
+  </Box>
 }
 
-type MobileNavigationProps = Pick<SidebarProps, 'navigationOpen' | 'onNavigationOpen' | 'onStartConversation'>
+type MobileNavigationProps = Pick<SidebarProps, 'navigationOpen' | 'navigationToggle' | 'onNavigationOpen' | 'onStartConversation'>
 
-function DrawerButton({ navigationOpen, onNavigationOpen }: Omit<MobileNavigationProps, 'onStartConversation'>) {
-  return <button type="button" className="sidebar-icon quiet" aria-expanded={navigationOpen} aria-controls={workspaceDrawerId}
+function DrawerButton({ navigationOpen, navigationToggle, onNavigationOpen }: Omit<MobileNavigationProps, 'onStartConversation'>) {
+  return <Button ref={navigationToggle} type="button" className="sidebar-icon quiet" aria-expanded={navigationOpen}
+    aria-controls={navigationOpen ? workspaceDrawerId : undefined}
     aria-label="展开导航" aria-haspopup="dialog" aria-keyshortcuts={ariaShortcut(shortcuts.sidebar)} onClick={event => {
       event.currentTarget.focus()
       onNavigationOpen(true)
-    }}>{icons.sidebar}</button>
+    }}>{icons.sidebar}</Button>
 }
 
 export function MobileWorkspaceControls(props: MobileNavigationProps) {
-  return <div className="workspace-mobile-controls">
+  return <Box className="workspace-mobile-controls">
     <DrawerButton {...props} />
     <StartConversationButton iconOnly onClick={props.onStartConversation} />
-  </div>
+  </Box>
 }
 
 export function MobileWorkspaceHeader(props: MobileNavigationProps & Pick<SidebarProps, 'home' | 'brand' | 'onNavigate'>) {
-  return <header className="workspace-mobile-header">
+  return <Header className="workspace-mobile-header">
     <DrawerButton {...props} />
     <WorkspaceHome {...props} />
     <StartConversationButton iconOnly onClick={props.onStartConversation} />
-  </header>
+  </Header>
 }
 
 export function MobileWorkspaceDrawer(props: SidebarProps) {
   const { navigationOpen, onNavigationOpen } = props
-  const drawer = useRef<HTMLDialogElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => {
-    const dialog = drawer.current
-    if (!dialog) return
-    if (navigationOpen && !dialog.open) {
-      dialog.showModal()
-      closeButton.current?.focus()
-    }
-    if (!navigationOpen && dialog.open) dialog.close()
-  }, [navigationOpen])
 
-  return <dialog ref={drawer} id={workspaceDrawerId} className="workspace-drawer" aria-label="工作区导航" onCancel={event => {
-    event.preventDefault()
-    onNavigationOpen(false)
-  }} onClick={event => {
-    if (event.target === event.currentTarget) onNavigationOpen(false)
-  }}>
-    <div className="sidebar">
-      <div className="sidebar-brand">
+  return <Modal open={navigationOpen} onOpenChange={onNavigationOpen} id={workspaceDrawerId} className="workspace-drawer"
+    aria-label="工作区导航" initialFocus={closeButton} dismissOnOutside>
+    <Box className="sidebar">
+      <Box className="sidebar-brand">
         <WorkspaceHome {...props} />
-        <button ref={closeButton} type="button" className="sidebar-icon quiet" aria-label="收起导航"
-          onClick={() => onNavigationOpen(false)}>{closeIcon}</button>
-      </div>
+        <Button ref={closeButton} type="button" className="sidebar-icon quiet" aria-label="收起导航"
+          onClick={() => onNavigationOpen(false)}>{closeIcon}</Button>
+      </Box>
       <DrawerContent {...props} />
-    </div>
-  </dialog>
+    </Box>
+  </Modal>
 }
 
-function WorkspaceRail({ user, current, home, hash, navigation, collapsed, onNavigate, onSearch, onStartConversation, onSignOut }: SidebarProps) {
+function WorkspaceRail({ user, current, home, hash, navigation, collapsed, onNavigate, onSearch, onStartConversation,
+  onOpenSettings, onSignOut }: SidebarProps) {
   const section = libraryRoute(hash)
   const activeSection = studyDestinations.find(page => page.section === section)
-  return <div className="workspace-rail">
-    <a className="workspace-rail-link" href={home.href} aria-label="对话首页" title="对话首页" onClick={onNavigate}
-      aria-current={current.href === home.href ? 'page' : undefined}>{homeIcon}</a>
-    {navigation.map(page => <a key={page.href} className="workspace-rail-link" href={page.href} aria-label={page.title}
+  return <Box className="workspace-rail">
+    <Link className="workspace-rail-link" href={home.href} aria-label="对话首页" title="对话首页" onClick={onNavigate}
+      aria-current={current.href === home.href ? 'page' : undefined}>{homeIcon}</Link>
+    {navigation.map(page => <Link key={page.href} className="workspace-rail-link" href={page.href} aria-label={page.title}
       title={page.title} aria-current={!activeSection && page.href === current.href ? 'page' : undefined}
-      onClick={onNavigate}>{page.icon}</a>)}
+      onClick={onNavigate}>{page.icon}</Link>)}
     {collapsed && <>
       <StartConversationButton iconOnly onClick={onStartConversation} />
       <SearchButton onSearch={onSearch} />
     </>}
-    <div className="workspace-rail-study">
-      {studyDestinations.map(page => <a key={page.href} className="workspace-rail-link" href={page.href} aria-label={page.title}
-        title={page.title} aria-current={page === activeSection ? 'page' : undefined} onClick={onNavigate}>{page.icon}</a>)}
-    </div>
-    <div className="workspace-rail-account">
-      <AccountMenu user={user} currentHash={hash} collapsed onNavigate={onNavigate} onSignOut={onSignOut} />
-    </div>
-  </div>
+    <Box className="workspace-rail-study">
+      {studyDestinations.map(page => <Link key={page.href} className="workspace-rail-link" href={page.href} aria-label={page.title}
+        title={page.title} aria-current={page === activeSection ? 'page' : undefined} onClick={onNavigate}>{page.icon}</Link>)}
+    </Box>
+    <Box className="workspace-rail-account">
+      <AccountMenu user={user} collapsed onOpenSettings={onOpenSettings} onSignOut={onSignOut} />
+    </Box>
+  </Box>
 }
 
 export function WorkspaceSidebar(props: SidebarProps) {
   const { collapsed, collapseToggle, onToggleCollapsed, onStartConversation, onSearch } = props
   const [unreadOnly, setUnreadOnly] = useState(false)
   const collapseLabel = collapsed ? '展开侧栏' : '收起侧栏'
-  return <aside className="sidebar workspace-sidebar" aria-label="工作区侧栏">
-    <div className="workspace-sidebar-toolbar">
-      <button ref={collapseToggle} type="button" className="sidebar-icon sidebar-toggle quiet" aria-expanded={!collapsed} aria-controls="workspace-navigation"
-        aria-label={collapseLabel} aria-keyshortcuts={ariaShortcut(shortcuts.sidebar)} title={`${collapseLabel}（${shortcutLabel(shortcuts.sidebar)}）`}
-        onClick={onToggleCollapsed}>{icons.sidebar}</button>
-    </div>
-    <nav className="workspace-sidebar-nav" aria-label="主导航">
+  return <Aside className="sidebar workspace-sidebar" aria-label="工作区侧栏">
+    <Nav className="workspace-sidebar-nav" aria-label="主导航">
+      <Box className="workspace-sidebar-toolbar">
+        <Button ref={collapseToggle} type="button" className="sidebar-icon sidebar-toggle quiet" aria-expanded={!collapsed} aria-controls="workspace-navigation"
+          aria-label={collapseLabel} aria-keyshortcuts={ariaShortcut(shortcuts.sidebar)} title={`${collapseLabel}（${shortcutLabel(shortcuts.sidebar)}）`}
+          onClick={onToggleCollapsed}>{icons.sidebar}</Button>
+      </Box>
       <WorkspaceRail {...props} />
-      <div className="workspace-history" id="workspace-navigation" hidden={collapsed}>
-        <div className="workspace-history-header">
+      <Box className="workspace-history" id="workspace-navigation" hidden={collapsed}>
+        <Box className="workspace-history-header">
           <WorkspaceHome {...props} />
-          <button type="button" className="sidebar-icon quiet" aria-label="只显示有新回复的对话" title="只显示有新回复的对话"
-            aria-pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>{filterIcon}</button>
+          <Button type="button" className="sidebar-icon quiet" aria-label="只显示有新回复的对话" title="只显示有新回复的对话"
+            aria-pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>{filterIcon}</Button>
           <SearchButton onSearch={onSearch} />
-        </div>
+        </Box>
         <StartConversationButton onClick={onStartConversation} />
         <ConversationHistory {...props} unreadOnly={unreadOnly} />
         <VerificationNotice {...props} />
-      </div>
-    </nav>
-  </aside>
+      </Box>
+    </Nav>
+  </Aside>
 }

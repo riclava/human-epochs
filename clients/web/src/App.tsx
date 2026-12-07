@@ -6,6 +6,8 @@ import { LoginPage } from './LoginPage'
 import { RecoveryPage } from './AccountRecovery'
 import { recoveryRoute } from './routes'
 import { useHash } from './use-hash'
+import { Button, Link } from './ui/controls'
+import { Box, DecorativeMark, Header, Heading, Inline, Main, PageTitle, Paragraph } from './ui/elements'
 
 type SessionState =
   | { state: 'checking' | 'signing-out' | 'check-error' | 'sign-out-error' }
@@ -30,7 +32,7 @@ function focusMain() {
 }
 
 function Brand() {
-  return <span className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Throughline</span>
+  return <Inline className="brand"><Inline className="brand-mark" aria-hidden="true"><DecorativeMark /><DecorativeMark /><DecorativeMark /></Inline>Throughline</Inline>
 }
 
 export function App() {
@@ -138,32 +140,32 @@ export function App() {
 
   return (
     <>
-      {!recovery && session.state !== 'authenticated' && session.state !== 'anonymous' && <title>{sessionTitles[session.state] + ' · Throughline'}</title>}
-      <a className="skip-link" href="#main" onClick={event => {
+      {!recovery && session.state !== 'authenticated' && session.state !== 'anonymous' && <PageTitle>{sessionTitles[session.state] + ' · Throughline'}</PageTitle>}
+      <Link className="skip-link" href="#main" onClick={event => {
         event.preventDefault()
         focusMain()
-      }}>跳到主要内容</a>
-      {(recovery || session.state !== 'authenticated') && <header className="site-header">
-        <div className="shell topbar">
+      }}>跳到主要内容</Link>
+      {(recovery || session.state !== 'authenticated') && <Header className="site-header">
+        <Box className="shell topbar">
           <Brand />
-        </div>
-      </header>}
-      {recovery ? <div className="shell"><RecoveryPage route={recovery} onDone={finishRecovery} /></div> : <div className={session.state === 'authenticated' ? undefined : 'shell'}>
-        {session.state === 'checking' && <main id="main" className="page"><div role="status"><h1>正在确认登录状态…</h1></div></main>}
-        {session.state === 'signing-out' && <main id="main" className="page"><div role="status"><h1>正在退出…</h1></div></main>}
+        </Box>
+      </Header>}
+      {recovery ? <Box className="shell"><RecoveryPage route={recovery} onDone={finishRecovery} /></Box> : <Box className={session.state === 'authenticated' ? undefined : 'shell'}>
+        {session.state === 'checking' && <Main id="main" className="page"><Box role="status"><Heading level={1}>正在确认登录状态…</Heading></Box></Main>}
+        {session.state === 'signing-out' && <Main id="main" className="page"><Box role="status"><Heading level={1}>正在退出…</Heading></Box></Main>}
         {session.state === 'check-error' && (
-          <main id="main" className="page notice notice-error">
-            <h1>无法确认登录状态</h1>
-            <p role="alert">请检查网络连接，再重新检查登录状态。</p>
-            <button ref={retryButton} onClick={() => void checkSession()}>重新检查登录状态</button>
-          </main>
+          <Main id="main" className="page notice notice-error">
+            <Heading level={1}>无法确认登录状态</Heading>
+            <Paragraph role="alert">请检查网络连接，再重新检查登录状态。</Paragraph>
+            <Button ref={retryButton} onClick={() => void checkSession()}>重新检查登录状态</Button>
+          </Main>
         )}
         {session.state === 'sign-out-error' && (
-          <main id="main" className="page notice notice-error">
-            <h1>退出未完成</h1>
-            <p role="alert">请检查网络连接后再次退出。</p>
-            <button ref={retryButton} onClick={signOut}>重新退出</button>
-          </main>
+          <Main id="main" className="page notice notice-error">
+            <Heading level={1}>退出未完成</Heading>
+            <Paragraph role="alert">请检查网络连接后再次退出。</Paragraph>
+            <Button ref={retryButton} onClick={signOut}>重新退出</Button>
+          </Main>
         )}
         {session.state === 'anonymous' && <LoginPage notice={session.notice} onSuccess={() => {
           authenticationEvents.current?.postMessage('changed')
@@ -187,7 +189,7 @@ export function App() {
           onSignOut={signOut}
           brand={<Brand />}
         />}
-      </div>}
+      </Box>}
     </>
   )
 }

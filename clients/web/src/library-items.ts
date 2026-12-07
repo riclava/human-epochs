@@ -1,4 +1,3 @@
-import { delegationActionLabels } from '../../../src/contracts/delegation'
 import type { Library } from '../../../src/contracts/objects'
 import { kindLabel } from './MemoryForm'
 import { conversationHref, libraryHref, type LibrarySection } from './routes'
@@ -16,7 +15,6 @@ export interface LibraryItem {
 }
 
 export const goalStatusLabels = { active: '进行中', paused: '已暂停', done: '已完成' } as const
-export const delegationStateLabels = { active: '有效', expired: '已到期', used_up: '次数已用完', revoked: '已撤销' } as const
 
 const timeOf = (iso: string | null | undefined) => iso ? Date.parse(iso) : null
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ')
@@ -48,11 +46,6 @@ export function libraryItems(library: Library, query: string): LibraryItem[] {
       section: 'reviews' as const, id: topic.originRequestId, title: topic.topic,
       detail: joined(`来自${topic.sourceLabel}`, topic.stopped ? '已停止复习' : topic.nextReviewAt && `下次复习：${formatDay(topic.nextReviewAt)}`),
       href: libraryHref('reviews'), time: timeOf(topic.attempts.at(-1)?.answeredAt ?? topic.nextReviewAt),
-    })),
-    ...library.delegation.delegations.map(item => ({
-      section: 'delegations' as const, id: item.id, title: delegationActionLabels[item.action],
-      detail: joined(delegationStateLabels[item.state], `已用 ${item.uses} / ${item.maxUses} 次`),
-      href: libraryHref('delegations'), time: timeOf(item.createdAt),
     })),
   ]
   return items.filter(item => matchesQuery(query, item.title, item.detail)).sort((a, b) => (b.time ?? 0) - (a.time ?? 0))

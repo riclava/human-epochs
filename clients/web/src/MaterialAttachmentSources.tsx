@@ -6,6 +6,8 @@ import type { Attachment } from './material-draft'
 import { readObject } from './objects-client'
 import { formatCount, matchesQuery } from './ui'
 import { readWebPage, siteName, WebPageReadError } from './web-page-client'
+import { Button, Form, Input, Label } from './ui/controls'
+import { Box, Inline, ListItem, Paragraph, SmallText, Strong, UnorderedList } from './ui/elements'
 
 type SourceProps = {
   userId: string
@@ -54,16 +56,16 @@ export function WebPageAttachmentForm({ fieldId, userId, room, inDiscussion, onA
     }
   }
 
-  return <form className="material-attachment-form" onSubmit={event => void submit(event)} noValidate>
-    <div className="material-field-action">
-      <input ref={field} id={fieldId} name="url" type="url" autoComplete="url" placeholder="https://example.com/article" data-material-focus
+  return <Form className="material-attachment-form" onSubmit={event => void submit(event)} noValidate>
+    <Box className="material-field-action">
+      <Input ref={field} id={fieldId} name="url" type="url" autoComplete="url" placeholder="https://example.com/article" data-material-focus
         required readOnly={busy} aria-invalid={!!error || undefined} aria-describedby={error ? errorId : undefined}
         onChange={() => setError('')} />
-      <button type="submit" className="primary" disabled={busy}>{busy ? '正在读取…' : '读取并添加'}</button>
-    </div>
-    {busy && <p className="material-help" role="status">正在读取网页…</p>}
-    {error && <p id={errorId} role="alert" className="form-error">{error}</p>}
-  </form>
+      <Button type="submit" className="primary" disabled={busy}>{busy ? '正在读取…' : '读取并添加'}</Button>
+    </Box>
+    {busy && <Paragraph className="material-help" role="status">正在读取网页…</Paragraph>}
+    {error && <Paragraph id={errorId} role="alert" className="form-error">{error}</Paragraph>}
+  </Form>
 }
 
 export function SavedMaterialChooser({ userId, room, inDiscussion, onAttach, onUnauthorized }: SourceProps) {
@@ -89,27 +91,27 @@ export function SavedMaterialChooser({ userId, room, inDiscussion, onAttach, onU
     return () => controller.abort()
   }, [attempt, userId, onUnauthorized])
 
-  if (failed) return <div className="material-attachment-form">
-    <p role="alert" className="form-error">暂时无法读取已保存材料。</p>
-    <button type="button" onClick={() => { setFailed(false); setAttempt(current => current + 1) }}>重新读取材料</button>
-  </div>
-  if (!materials) return <p role="status" className="material-help">正在读取已保存材料…</p>
-  if (!materials.length) return <p className="material-help">讨论过的原文会保存在这里。</p>
+  if (failed) return <Box className="material-attachment-form">
+    <Paragraph role="alert" className="form-error">暂时无法读取已保存材料。</Paragraph>
+    <Button type="button" onClick={() => { setFailed(false); setAttempt(current => current + 1) }}>重新读取材料</Button>
+  </Box>
+  if (!materials) return <Paragraph role="status" className="material-help">正在读取已保存材料…</Paragraph>
+  if (!materials.length) return <Paragraph className="material-help">讨论过的原文会保存在这里。</Paragraph>
 
   const shown = materials.filter(item => matchesQuery(query, item.label, item.sourceUrl))
-  return <div className="material-attachment-form">
-    <label htmlFor={id + '-query'}>搜索材料</label>
-    <input type="search" id={id + '-query'} value={query} onChange={event => setQuery(event.currentTarget.value)} />
-    {shown.length ? <ul className="material-source-list">{shown.map(item => {
+  return <Box className="material-attachment-form">
+    <Label htmlFor={id + '-query'}>搜索材料</Label>
+    <Input type="search" id={id + '-query'} value={query} onChange={event => setQuery(event.currentTarget.value)} />
+    {shown.length ? <UnorderedList className="material-source-list">{shown.map(item => {
       const reason = alreadyInDiscussion(item, inDiscussion) ? '已在讨论中' : item.length > room ? '超出剩余字数' : ''
-      return <li key={item.id}>
-        <button type="button" disabled={!!reason} aria-label={reason ? `${item.label} · ${reason}` : `选用 ${item.label}`}
+      return <ListItem key={item.id}>
+        <Button type="button" disabled={!!reason} aria-label={reason ? `${item.label} · ${reason}` : `选用 ${item.label}`}
           onClick={() => onAttach(attachmentOf(item))}>
           {item.sourceUrl ? icons.materialLink : icons.materialFile}
-          <span><strong>{item.label}</strong><small>{formatCount(item.length)} 字{item.sourceUrl && ` · ${siteName(item.sourceUrl)}`}</small></span>
-          {reason && <small>{reason}</small>}
-        </button>
-      </li>
-    })}</ul> : <p role="status" className="material-help">没有找到相关材料。试试其他名称。</p>}
-  </div>
+          <Inline><Strong>{item.label}</Strong><SmallText>{formatCount(item.length)} 字{item.sourceUrl && ` · ${siteName(item.sourceUrl)}`}</SmallText></Inline>
+          {reason && <SmallText>{reason}</SmallText>}
+        </Button>
+      </ListItem>
+    })}</UnorderedList> : <Paragraph role="status" className="material-help">没有找到相关材料。试试其他名称。</Paragraph>}
+  </Box>
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { UserConversationTurn } from '../../../src/contracts/conversation'
 import { personalMemoryBodyLimit } from '../../../src/contracts/personal-memory'
 import type { PersonalMemoryCandidate, PersonalMemoryCommand, PersonalMemorySnapshot, PersonalMemory } from '../../../src/contracts/personal-memory'
@@ -6,6 +6,9 @@ import type { CommandResponse } from '../../../src/contracts/objects'
 import { HttpError, request } from './api'
 import { icons } from './icons'
 import { kindLabel, MemoryForm, type MemoryDetails } from './MemoryForm'
+import { DialogHeading, Modal } from './ui/overlays'
+import { Button, Checkbox, Label } from './ui/controls'
+import { Box, Inline, ListItem, Paragraph, Quote, Section, SmallText, Time, UnorderedList } from './ui/elements'
 
 type Unsent<T = PersonalMemoryCommand> = T extends PersonalMemoryCommand ? Omit<T, 'commandId'> : never
 type Source = Pick<UserConversationTurn, 'requestId' | 'messageText'>
@@ -28,14 +31,15 @@ function SuggestionSetting({ enabled, saving, onChange }: { enabled: boolean; sa
   // Show the choice while it is being saved. A failed save clears it and the saved setting shows again.
   const [requested, setRequested] = useState<boolean | null>(null)
   useEffect(() => { if (!saving) setRequested(null) }, [saving])
-  return <div className="memory-suggestions">
-    <label className="memory-authorization">
-      <input type="checkbox" checked={requested ?? enabled} disabled={saving} aria-describedby={id}
-        onChange={event => { setRequested(event.target.checked); onChange(event.target.checked) }} />
-      让 Agent 从我的消息中提议记忆
-    </label>
-    <small id={id}>提议需要你确认后才会保存。关闭后，还没处理的提议会被清除。</small>
-  </div>
+  return <Label className="memory-suggestions ui-dialog-note">
+    <Inline className="memory-suggestions-copy">
+      <Inline id={id + '-label'}>让 Agent 从我的消息中提议记忆</Inline>
+      <SmallText id={id}>提议需要你确认后才会保存。关闭后，还没处理的提议会被清除。</SmallText>
+    </Inline>
+    <Checkbox className="memory-suggestions-switch" checked={requested ?? enabled} disabled={saving}
+      aria-labelledby={id + '-label'} aria-describedby={id}
+      onChange={event => { setRequested(event.target.checked); onChange(event.target.checked) }} />
+  </Label>
 }
 
 export function PersonalMemorySection({ userId, memories, candidates = [], suggestionsEnabled, settingsOpen, source,
@@ -62,19 +66,13 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
   const [status, setStatus] = useState('')
   const pending = useRef<{ key: string; id: string; controller: AbortController } | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  const settings = useRef<HTMLDialogElement>(null)
   const settingsTitle = useRef<HTMLHeadingElement>(null)
   const focusControl = () => (settingsTitle.current ?? toggle.current)?.focus()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const forgetTrigger = useRef<HTMLButtonElement | null>(null)
+  const forgetCancel = useRef<HTMLButtonElement>(null)
   const managesSuggestions = suggestionsEnabled !== undefined
   const expanded = managesSuggestions ? settingsOpen === true : open
   useEffect(() => () => pending.current?.controller.abort(), [])
-  useLayoutEffect(() => {
-    const element = settings.current
-    if (!settingsOpen || !element || element.open) return
-    element.showModal()
-    settingsTitle.current?.focus()
-  }, [settingsOpen])
 
   async function change(command: Unsent) {
     if (saving || stale) return
@@ -94,11 +92,14 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
       if (controller.signal.aborted) return
       pending.current = null
       setEditing(null)
-      dialog.current?.close()
+      if (command.operation === 'forget') {
+        forgetTrigger.current = null
+        setForgetting(null)
+      }
       onSaved(snapshot)
       setStatus(command.operation === 'set_suggestions'
         ? command.enabled ? '已开启记忆提议。' : '已关闭记忆提议。' : savedStatus[command.operation])
-      if (command.operation !== 'set_suggestions') focusControl()
+      if (command.operation !== 'set_suggestions' && command.operation !== 'forget') focusControl()
     } catch (failure) {
       if (controller.signal.aborted) return
       if (failure instanceof HttpError && failure.status === 401) onUnauthorized()
@@ -133,12 +134,25 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
   }
 
   function reset() {
-    dialog.current?.close()
+    forgetTrigger.current = null
+    setForgetting(null)
     setEditing(null)
     setError('')
     setStale(false)
     onReload()
-    focusControl()
+    if (!forgetting) focusControl()
+  }
+
+  function closeForget() {
+    setForgetting(null)
+    setError('')
+  }
+
+  function closeSettings() {
+    setEditing(null)
+    setStatus('')
+    if (!stale) setError('')
+    onSettingsClose?.()
   }
 
   if (!source && !managesSuggestions && !memories.length && !open && !status) return null
@@ -147,81 +161,81 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
       : memories.length ? '查看这条消息的记忆'
         : candidates.length ? `查看记忆提议（${candidates.length}）` : '记住这条消息'
   const quietAction = !!source && !open && !memories.length && !candidates.length
-  const panel = <>
-    <p className="memory-status" role="status">{status}</p>
-    <section id={id} className={managesSuggestions ? 'memory-settings-body' : 'message-memory-panel'}
-      aria-label={source ? '这条消息的记忆' : '已保存的记忆'} hidden={!expanded}>
-      {expanded && <>
-        {suggestionsEnabled !== undefined && <SuggestionSetting enabled={suggestionsEnabled} saving={saving || stale}
-          onChange={enabled => void change({ operation: 'set_suggestions', enabled })} />}
-        {memories.length > 0 && <ul className="message-memory-list">{memories.map(record => <li key={record.id}>
-          <p>{record.body}</p>
-          <small>{kindLabel[record.kind]} · {record.authorizedForTutoring ? '已授权学习辅导' : '仅供回看'}
-            {record.topic && <> · {record.topic}</>}
-            {record.expiresAt && <> · 有效至 <time dateTime={record.expiresAt}>{new Date(record.expiresAt).toLocaleString('zh-CN')}</time></>}
-          </small>
-          <div className="memory-actions">
-            <button type="button" disabled={saving || stale} onClick={() => { setError(''); setEditing({ kind: 'record', record }) }}>纠正</button>
-            <button type="button" disabled={saving || stale} onClick={() => {
-              setForgetting(record); setError(''); dialog.current?.showModal()
-            }}>忘记</button>
-          </div>
-        </li>)}</ul>}
-        {candidates.length > 0 && <ul className="message-memory-list memory-candidates" aria-label="Agent 的记忆提议">
-          {candidates.map(candidate => <li key={candidate.id}>
-            <p>{candidate.body}</p>
-            <small>Agent 提议 · {kindLabel[candidate.kind]}{candidate.topic && <> · {candidate.topic}</>}</small>
-            <small>{candidate.reason}</small>
-            <blockquote className="source-quote">{candidate.quote}</blockquote>
-            <div className="memory-actions">
-              <button type="button" disabled={saving || stale} onClick={() => { setError(''); setEditing({ kind: 'candidate', candidate }) }}>
-                确认记住
-              </button>
-              <button type="button" disabled={saving || stale}
-                onClick={() => void change({ operation: 'reject_candidate', candidateId: candidate.id })}>不用记</button>
-            </div>
-          </li>)}
-        </ul>}
-        {editing ? <MemoryForm key={editingKey(editing)} initial={initialDetails(editing)}
-          authorizationHint={editing.kind === 'candidate' && editing.candidate.suggestedForTutoring ? 'Agent 建议用于学习辅导，由你决定是否授权。' : undefined}
-          saving={saving} stale={stale} error={forgetting ? '' : error}
-          onSubmit={details => submit(editing, details)} onCancel={() => { setEditing(null); setError(''); focusControl() }} />
-          : source && <button type="button" disabled={saving || stale} onClick={() => setEditing({ kind: 'new' })}>从这条消息记住信息</button>}
-        {!editing && error && !forgetting && <p role="alert" className="form-error">{error}</p>}
-        {stale && !forgetting && <button type="button" onClick={reset}>重新读取对话</button>}
-        <dialog ref={dialog} className="memory-dialog" aria-labelledby={id + '-forget'}
-          onCancel={event => { if (saving) event.preventDefault() }} onClose={() => { setForgetting(null); setError('') }}>
-          <h2 id={id + '-forget'}>忘记这条记忆？</h2>
-          <p>这条记忆和使用它生成的回复内容将被清除。</p>
-          {forgetting && <blockquote className="source-quote">{forgetting.body}</blockquote>}
-          {error && <p role="alert" className="form-error">{error}</p>}
-          <div className="memory-actions">
-            <button type="button" autoFocus disabled={saving} onClick={() => dialog.current?.close()}>取消</button>
-            {stale ? <button type="button" onClick={reset}>重新读取对话</button>
-              : <button type="button" disabled={saving} onClick={() => {
-                if (forgetting) void change({ operation: 'forget', id: forgetting.id, expectedRevision: forgetting.revision })
-              }}>{saving ? '正在忘记…' : '忘记记忆'}</button>}
-          </div>
-        </dialog>
-      </>}
-    </section>
-  </>
+  const feedback = <Paragraph className="memory-status" role="status">{status}</Paragraph>
+  const panel = <Section id={id} className={managesSuggestions ? 'memory-settings-body' : 'message-memory-panel'}
+    aria-label={source ? '这条消息的记忆' : '已保存的记忆'} hidden={!expanded}>
+    {expanded && <>
+      {suggestionsEnabled !== undefined && <SuggestionSetting enabled={suggestionsEnabled} saving={saving || stale}
+        onChange={enabled => void change({ operation: 'set_suggestions', enabled })} />}
+      {memories.length > 0 && <UnorderedList className="message-memory-list">{memories.map(record => <ListItem key={record.id}>
+        <Paragraph>{record.body}</Paragraph>
+        <SmallText>{kindLabel[record.kind]} · {record.authorizedForTutoring ? '已授权学习辅导' : '仅供回看'}
+          {record.topic && <> · {record.topic}</>}
+          {record.expiresAt && <> · 有效至 <Time dateTime={record.expiresAt}>{new Date(record.expiresAt).toLocaleString('zh-CN')}</Time></>}
+        </SmallText>
+        <Box className="memory-actions">
+          <Button type="button" disabled={saving || stale} onClick={() => { setError(''); setEditing({ kind: 'record', record }) }}>纠正</Button>
+          <Button type="button" className={managesSuggestions ? 'quiet' : undefined} disabled={saving || stale} onClick={event => {
+            forgetTrigger.current = event.currentTarget
+            setForgetting(record)
+            setError('')
+          }}>忘记</Button>
+        </Box>
+      </ListItem>)}</UnorderedList>}
+      {candidates.length > 0 && <UnorderedList className="message-memory-list memory-candidates" aria-label="Agent 的记忆提议">
+        {candidates.map(candidate => <ListItem key={candidate.id}>
+          <Paragraph>{candidate.body}</Paragraph>
+          <SmallText>Agent 提议 · {kindLabel[candidate.kind]}{candidate.topic && <> · {candidate.topic}</>}</SmallText>
+          <SmallText>{candidate.reason}</SmallText>
+          <Quote className="source-quote">{candidate.quote}</Quote>
+          <Box className="memory-actions">
+            <Button type="button" className={managesSuggestions ? 'primary' : undefined} disabled={saving || stale}
+              onClick={() => { setError(''); setEditing({ kind: 'candidate', candidate }) }}>
+              确认记住
+            </Button>
+            <Button type="button" className={managesSuggestions ? 'quiet' : undefined} disabled={saving || stale}
+              onClick={() => void change({ operation: 'reject_candidate', candidateId: candidate.id })}>不用记</Button>
+          </Box>
+        </ListItem>)}
+      </UnorderedList>}
+      {editing ? <MemoryForm key={editingKey(editing)} initial={initialDetails(editing)}
+        authorizationHint={editing.kind === 'candidate' && editing.candidate.suggestedForTutoring ? 'Agent 建议用于学习辅导，由你决定是否授权。' : undefined}
+        saving={saving} stale={stale} error={forgetting ? '' : error}
+        onSubmit={details => submit(editing, details)} onCancel={() => { setEditing(null); setError(''); focusControl() }} />
+        : source && <Button type="button" disabled={saving || stale} onClick={() => setEditing({ kind: 'new' })}>从这条消息记住信息</Button>}
+      {!editing && error && !forgetting && <Paragraph role="alert" className="form-error">{error}</Paragraph>}
+      {stale && !forgetting && <Button type="button" onClick={reset}>重新读取对话</Button>}
+      <Modal open={!!forgetting} onOpenChange={open => { if (!open) closeForget() }} busy={saving}
+        initialFocus={forgetCancel} finalFocus={() => forgetTrigger.current ?? settingsTitle.current ?? toggle.current}
+        className="ui-dialog" aria-labelledby={id + '-forget'} aria-describedby={id + '-forget-effect'}>
+        <DialogHeading id={id + '-forget'} title="忘记这条记忆？" />
+        <Box className="ui-dialog-body">
+          <Paragraph id={id + '-forget-effect'} className="ui-dialog-note ui-dialog-note-danger">这条记忆和使用它生成的回复内容将被清除。</Paragraph>
+          {forgetting && <Quote className="source-quote memory-forget-quote">{forgetting.body}</Quote>}
+          {error && <Paragraph role="alert" className="form-error">{error}</Paragraph>}
+        </Box>
+        <Box className="ui-dialog-actions">
+          <Button ref={forgetCancel} type="button" className="quiet" disabled={saving} onClick={closeForget}>取消</Button>
+          {stale ? <Button type="button" className="primary" onClick={reset}>重新读取对话</Button>
+            : <Button type="button" className="ui-dialog-danger" disabled={saving} onClick={() => {
+              if (forgetting) void change({ operation: 'forget', id: forgetting.id, expectedRevision: forgetting.revision })
+            }}>{saving ? '正在忘记…' : '忘记记忆'}</Button>}
+        </Box>
+      </Modal>
+    </>}
+  </Section>
 
-  if (managesSuggestions) return <dialog ref={settings} className="memory-dialog conversation-memory-dialog" aria-labelledby={id + '-title'}
-      onCancel={event => { if (saving) event.preventDefault() }} onClose={() => {
-        setEditing(null)
-        setStatus('')
-        if (!stale) setError('')
-        onSettingsClose?.()
-      }}>
-      <header><h2 id={id + '-title'} ref={settingsTitle} tabIndex={-1}>记忆设置</h2>
-        <button type="button" className="quiet" disabled={saving} onClick={() => settings.current?.close()}>完成</button>
-      </header>
-      {panel}
-    </dialog>
+  if (managesSuggestions) return <Modal open={expanded} onOpenChange={open => { if (!open) closeSettings() }}
+      busy={saving} initialFocus={settingsTitle} className="ui-dialog ui-dialog-wide" aria-labelledby={id + '-title'}>
+      <DialogHeading id={id + '-title'} title="记忆设置" titleRef={settingsTitle} />
+      <Box className="ui-dialog-body memory-settings-content">{panel}{feedback}</Box>
+      <Box className="ui-dialog-actions">
+        <Button type="button" className="primary" disabled={saving} onClick={closeSettings}>完成</Button>
+      </Box>
+    </Modal>
 
-  return <div className="message-memory" data-open={open || undefined} data-inline={quietAction && !status || undefined}>
-    <button ref={toggle} type="button" className={quietAction ? 'memory-toggle is-icon' : 'memory-toggle'}
+  return <Box className="message-memory" data-open={open || undefined} data-inline={quietAction && !status || undefined}>
+    <Button ref={toggle} type="button" className={quietAction ? 'memory-toggle is-icon' : 'memory-toggle'}
       aria-label={quietAction ? label : undefined} title={quietAction ? label : undefined}
       aria-expanded={open} aria-controls={id} aria-disabled={saving || undefined}
       onClick={() => {
@@ -229,7 +243,7 @@ export function PersonalMemorySection({ userId, memories, candidates = [], sugge
         setOpen(!open)
         if (!stale) setError('')
         setEditing(!open && !stale && source && !memories.length && !candidates.length ? { kind: 'new' } : null)
-      }}>{quietAction ? icons.bookmark : label}</button>
-    {panel}
-  </div>
+      }}>{quietAction ? icons.bookmark : label}</Button>
+    {feedback}{panel}
+  </Box>
 }

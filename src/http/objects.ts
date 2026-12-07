@@ -1,7 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { objectPaths, objectTypes, type ObjectType } from "../contracts/objects.js";
+import { projectLocationIdSchema } from "../contracts/project.js";
 import { runCommand } from "../objects/commands.js";
+import { listConversationsAt } from "../objects/conversations/conversations.js";
 import type { ObjectContext } from "../objects/definition.js";
 import { objects, readLibrary } from "../objects/registry.js";
 
@@ -31,4 +33,9 @@ function registerObject<T extends ObjectType>(api: FastifyInstance, pool: Pool, 
 export function registerObjects(api: FastifyInstance, pool: Pool, context: ObjectContext) {
   for (const type of objectTypes) registerObject(api, pool, context, type);
   api.get("/library", request => readLibrary(pool, request.user!.id, context));
+  api.get<{ Params: { locationId: string } }>("/projects/:locationId/conversations", async (request, reply) => {
+    const locationId = projectLocationIdSchema.safeParse(request.params.locationId);
+    const view = locationId.success ? await listConversationsAt(pool, request.user!.id, locationId.data) : null;
+    return view ?? reply.code(404).send({ message: "找不到这个项目或目录。" });
+  });
 }

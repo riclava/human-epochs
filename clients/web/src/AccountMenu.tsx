@@ -1,45 +1,44 @@
-import { useCallback, useId, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
+import { useRef, useState } from 'react'
 import type { User } from '../../../src/contracts/session'
-import { useDismiss } from './ui'
+import { settingsTitles, type SettingsPanel } from './SettingsDialog'
+import { ActionPopover } from './ui/overlays'
+import { Button } from './ui/controls'
+import { Box, Inline, Paragraph } from './ui/elements'
 
 // The account control at the bottom of the sidebar. It opens a short list: account settings, runtime settings for
 // administrators, and signing out.
-export function AccountMenu({ user, currentHash, collapsed, onNavigate, onSignOut }: {
+export function AccountMenu({ user, collapsed, onOpenSettings, onSignOut }: {
   user: User
-  currentHash: string
   // In the rail only the avatar shows, so the name moves into a tooltip.
   collapsed: boolean
-  onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void
+  onOpenSettings: (panel: SettingsPanel, opener: HTMLElement | null) => void
   onSignOut: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const id = useId()
   const toggle = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
-  const close = useCallback((restoreFocus: boolean) => {
+  const openingSettings = useRef(false)
+  function openSettings(panel: SettingsPanel) {
+    openingSettings.current = true
     setOpen(false)
-    if (restoreFocus) toggle.current?.focus()
-  }, [])
-  useDismiss(open, close, [toggle, panel])
-  const navigate = (event: MouseEvent<HTMLAnchorElement>) => {
-    setOpen(false)
-    onNavigate(event)
+    onOpenSettings(panel, toggle.current)
   }
-  const link = (href: string, label: string) => <a href={href} onClick={navigate} aria-current={currentHash === href ? 'page' : undefined}>{label}</a>
 
-  return <div className="sidebar-account">
-    <button ref={toggle} type="button" className="account-toggle" aria-expanded={open} aria-controls={id}
-      aria-label={`账号菜单：${user.displayName}`} title={collapsed ? user.displayName : undefined} onClick={() => setOpen(value => !value)}>
-      <span className="avatar" aria-hidden="true">{Array.from(user.displayName)[0]}</span>
-      <span className="account-toggle-name">{user.displayName}</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4" /></svg>
-    </button>
-    <div ref={panel} id={id} className="account-menu" hidden={!open}>
-      <p className="account-menu-name">{user.displayName}<span>{user.email}</span></p>
-      {link('#/account', '账号设置')}
-      {user.canManageAgentSettings && link('#/settings', '运行设置')}
-      <button type="button" onClick={onSignOut}>退出</button>
-    </div>
-  </div>
+  return <Box className="sidebar-account">
+    <ActionPopover open={open} onOpenChange={next => {
+      if (next) openingSettings.current = false
+      setOpen(next)
+    }} className="account-menu" side="top" align="start" finalFocus={() => !openingSettings.current}
+      trigger={<Button ref={toggle} type="button" className="account-toggle"
+        aria-label={`账号菜单：${user.displayName}`} title={collapsed ? user.displayName : undefined}>
+        <Inline className="avatar" aria-hidden="true">{Array.from(user.displayName)[0]}</Inline>
+        <Inline className="account-toggle-name">{user.displayName}</Inline>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4" /></svg>
+      </Button>}>
+      <Paragraph className="account-menu-name">{user.displayName}<Inline>{user.email}</Inline></Paragraph>
+      <Button type="button" aria-haspopup="dialog" onClick={() => openSettings('account')}>{settingsTitles.account}</Button>
+      {user.canManageAgentSettings && <Button type="button" aria-haspopup="dialog"
+        onClick={() => openSettings('operations')}>{settingsTitles.operations}</Button>}
+      <Button type="button" onClick={onSignOut}>退出</Button>
+    </ActionPopover>
+  </Box>
 }

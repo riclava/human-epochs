@@ -8,18 +8,20 @@ import type { PersonalMemory } from '../../../src/contracts/personal-memory'
 import { Diagram } from './Diagram'
 import { EventLog } from './EventLog'
 import { icons } from './icons'
-import { DelegationProposalCard, GoalProgressCard, GoalProposalCard, ReviewScheduleCard } from './ProposalCards'
+import { GoalProgressCard, GoalProposalCard, ReviewScheduleCard } from './ProposalCards'
 import { previewReplyText } from './reply-preview'
 import { SourceSite } from './SourceSite'
+import { Button, Details, Link, Summary } from './ui/controls'
+import { Box, Figure, FigureCaption, Heading, Inline, ListItem, Paragraph, Quote, Strong, UnorderedList } from './ui/elements'
 
 const markdownComponents: Components = {
-  h1: ({ children }) => <h2>{children}</h2>,
-  h2: ({ children }) => <h3>{children}</h3>,
-  h3: ({ children }) => <h4>{children}</h4>,
-  h4: ({ children }) => <h5>{children}</h5>,
-  h5: ({ children }) => <h6>{children}</h6>,
+  h1: ({ children }) => <Heading level={2}>{children}</Heading>,
+  h2: ({ children }) => <Heading level={3}>{children}</Heading>,
+  h3: ({ children }) => <Heading level={4}>{children}</Heading>,
+  h4: ({ children }) => <Heading level={5}>{children}</Heading>,
+  h5: ({ children }) => <Heading level={6}>{children}</Heading>,
   img: ({ alt }) => alt ?? '',
-  a: ({ href, title, children }) => href ? <a href={href} title={title}>{children}</a> : <>{children}</>,
+  a: ({ href, title, children }) => href ? <Link href={href} title={title}>{children}</Link> : <>{children}</>,
 }
 
 function webLink(url: string) {
@@ -28,19 +30,19 @@ function webLink(url: string) {
 }
 
 const ReplyMarkdown = memo(function ReplyMarkdown({ text, streaming }: { text: string; streaming: boolean }) {
-  return <div className="reply-markdown" aria-busy={streaming || undefined}>
+  return <Box className="reply-markdown" aria-busy={streaming || undefined}>
     <Markdown skipHtml components={markdownComponents} urlTransform={webLink}>{text}</Markdown>
-  </div>
+  </Box>
 })
 
 // A turn shows the opening of each source it read; a long source says how much of it is shown.
 function SourceQuotes({ sources }: { sources: MaterialSourceView[] }) {
   return <>{sources.map(source => source.deleted
-    ? <p className="source-quote source-deleted" key={source.id}>这份材料已删除。</p>
-    : <figure className="source-quote" key={source.id}>
-    <figcaption>{source.label}{source.sourceUrl && <> · <SourceSite url={source.sourceUrl} /></>}{source.truncated && <span>（共 {source.length.toLocaleString('zh-CN')} 字，这里只显示开头）</span>}</figcaption>
-    <blockquote>{source.preview}{source.truncated && '…'}</blockquote>
-  </figure>)}</>
+    ? <Paragraph className="source-quote source-deleted" key={source.id}>这份材料已删除。</Paragraph>
+    : <Figure className="source-quote" key={source.id}>
+    <FigureCaption>{source.label}{source.sourceUrl && <> · <SourceSite url={source.sourceUrl} /></>}{source.truncated && <Inline>（共 {source.length.toLocaleString('zh-CN')} 字，这里只显示开头）</Inline>}</FigureCaption>
+    <Quote>{source.preview}{source.truncated && '…'}</Quote>
+  </Figure>)}</>
 }
 
 // What "复制" puts on the clipboard: the reply as text, without the proposals, which only make sense as buttons.
@@ -55,18 +57,18 @@ function ReplyActions({ text, source, learning }: { text: string | null; source?
     return () => clearTimeout(timer)
   }, [copied])
   if (!text && !source && !learning) return null
-  return <div className="reply-actions">
-    {text && <button type="button" className="quiet reply-copy" aria-label="复制回复" title="复制回复" onClick={() => {
+  return <Box className="reply-actions">
+    {text && <Button type="button" className="quiet reply-copy" aria-label="复制回复" title="复制回复" onClick={() => {
       // The clipboard is missing outside secure origins, such as a plain-HTTP address on a local network.
       const writing = navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('No clipboard'))
       writing.then(() => setCopied('done'), () => setCopied('failed'))
-    }}>{copied === 'done' ? icons.check : icons.copy}</button>}
-    {text && <span role="status" className={copied === 'failed' ? 'reply-copy-failed' : copied ? undefined : 'sr-only'}>
+    }}>{copied === 'done' ? icons.check : icons.copy}</Button>}
+    {text && <Inline role="status" className={copied === 'failed' ? 'reply-copy-failed' : copied ? undefined : 'sr-only'}>
       {copied === 'done' ? '已复制' : copied === 'failed' ? '无法复制，请选中文字后手动复制。' : ''}
-    </span>}
-    {source && <span>{source}</span>}
+    </Inline>}
+    {source && <Inline>{source}</Inline>}
     {learning}
-  </div>
+  </Box>
 }
 
 export function ConversationTurnMessage({ turn, status, preview, memory, learning, hint, usedMemories = [], targeted = false }: {
@@ -80,46 +82,45 @@ export function ConversationTurnMessage({ turn, status, preview, memory, learnin
   const source = explanationSource && { model: '在线解释', course: '课程导读', excerpt: '原文摘录' }[explanationSource]
   const blocks = turn.kind === 'user' ? turn.replyBlocks : turn.questionBlocks
   const unavailableMessage = turn.kind === 'review_question' ? '这道复习题已不可用。' : '这部分回复已失效。'
-  return <div className={targeted ? 'conversation-turn is-target' : 'conversation-turn'} id={'turn-' + turn.requestId}
+  return <Box className={targeted ? 'conversation-turn is-target' : 'conversation-turn'} id={'turn-' + turn.requestId}
     tabIndex={targeted ? -1 : undefined} aria-current={targeted ? 'location' : undefined}>
-    {turn.kind === 'user' && <div className="user-message">
-      <div className="user-bubble"><strong className="sr-only">你</strong><p>{turn.messageText}</p></div>
-      {(turn.materialContext || memory) && <div className="user-message-tools">
-        {turn.materialContext && <details className="turn-sources"><summary>查看当轮材料</summary>
-          <SourceQuotes sources={turn.materialContext.sources} /></details>}
+    {turn.kind === 'user' && <Box className="user-message">
+      <Box className="user-bubble"><Strong className="sr-only">你</Strong><Paragraph>{turn.messageText}</Paragraph></Box>
+      {(turn.materialContext || memory) && <Box className="user-message-tools">
+        {turn.materialContext && <Details className="turn-sources"><Summary>查看当轮材料</Summary>
+          <SourceQuotes sources={turn.materialContext.sources} /></Details>}
         {memory}
-      </div>}
-    </div>}
-    <div className="agent-message">
-      <strong className="sr-only">Throughline</strong>
+      </Box>}
+    </Box>}
+    <Box className="agent-message">
+      <Strong className="sr-only">Throughline</Strong>
       {blocks ? blocks.map(block => {
-        if (block.kind === 'unavailable') return <p key={block.id}>{unavailableMessage}</p>
+        if (block.kind === 'unavailable') return <Paragraph key={block.id}>{unavailableMessage}</Paragraph>
         if (block.kind === 'goal_proposal') return <GoalProposalCard key={block.id} block={block} requestId={turn.requestId} />
         if (block.kind === 'goal_progress_proposal') return <GoalProgressCard key={block.id} block={block} />
-        if (block.kind === 'delegation_proposal') return <DelegationProposalCard key={block.id} block={block} requestId={turn.requestId} />
-        if (block.kind === 'review_schedule_proposal') return <ReviewScheduleCard key={block.id} block={block} requestId={turn.requestId} />
-        return <div key={block.id}>
+        if (block.kind === 'review_schedule') return <ReviewScheduleCard key={block.id} block={block} requestId={turn.requestId} />
+        return <Box key={block.id}>
           {block.kind === 'text' && <ReplyMarkdown text={block.text} streaming={false} />}
           {block.kind === 'event_log' && <EventLog block={block} />}
           {block.kind === 'diagram' && <Diagram block={block} />}
           <Citations citations={block.kind === 'excerpt' ? [block.source] : block.citations} />
-        </div>
+        </Box>
       }) : preview ? <ReplyMarkdown text={previewReplyText(preview)} streaming /> : status}
       {hint}
-      {blocks && usedMemories.length > 0 && <details className="used-memories">
-        <summary>参考了 {usedMemories.length} 条记忆</summary>
-        <ul>{usedMemories.map(record => <li key={record.id}>{record.body}</li>)}</ul>
-      </details>}
+      {blocks && usedMemories.length > 0 && <Details className="used-memories">
+        <Summary>参考了 {usedMemories.length} 条记忆</Summary>
+        <UnorderedList>{usedMemories.map(record => <ListItem key={record.id}>{record.body}</ListItem>)}</UnorderedList>
+      </Details>}
       {blocks && <ReplyActions text={replyText(blocks)} source={source} learning={learning} />}
-    </div>
-  </div>
+    </Box>
+  </Box>
 }
 
 function Citations({ citations }: { citations?: ConversationCitation[] }) {
   if (!citations?.length) return null
-  return <div role="group" aria-label="引文">{citations.map(citation =>
-    <figure className="source-quote" key={citation.sourceId + ':' + citation.quote}>
-      <figcaption>{citation.label}</figcaption><blockquote>{citation.quote}</blockquote>
-    </figure>
-  )}</div>
+  return <Box role="group" aria-label="引文">{citations.map(citation =>
+    <Figure className="source-quote" key={citation.sourceId + ':' + citation.quote}>
+      <FigureCaption>{citation.label}</FigureCaption><Quote>{citation.quote}</Quote>
+    </Figure>
+  )}</Box>
 }

@@ -38,7 +38,7 @@ export function useShortcuts(run: (name: ShortcutName) => void) {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
       const name = (Object.keys(shortcuts) as ShortcutName[]).find(candidate => matchesShortcut(event, shortcuts[candidate]))
-      if (!name || document.querySelector('dialog[open]:not(.command-menu, .workspace-drawer)')) return
+      if (!name || document.querySelector('.ui-modal[data-open]:not(.command-menu, .workspace-drawer)')) return
       event.preventDefault()
       latest.current(name)
     }

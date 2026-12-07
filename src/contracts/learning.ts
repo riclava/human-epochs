@@ -28,18 +28,24 @@ export interface LearningRecord {
   topics: LearningTopic[]
 }
 
+export type ReviewScheduleOutcome =
+  | { status: 'moved'; dueAt: string; undoable: boolean }
+  | { status: 'undone'; dueAt: string; undoable: false }
+  | { status: 'unchanged'; dueAt: string; undoable: false }
+  | { status: 'unavailable' }
+
 const id = z.uuid().toLowerCase()
 export const reviewCommandSchema = z.discriminatedUnion('operation', [
   // Publishes the due review's question in the conversation the user accepted it from.
-  z.strictObject({ operation: z.literal('accept'), commandId: id, reviewInvitationId: id, conversationId: id }),
+  z.strictObject({ operation: z.literal('accept'), commandId: id, reviewInvitationId: id, conversationId: id, locationId: id.optional() }),
   z.strictObject({ operation: z.literal('start_review'), commandId: id, reviewInvitationId: id, conversationId: id }),
   z.strictObject({ operation: z.literal('request_hint'), commandId: id, reviewInvitationId: id }),
   z.strictObject({ operation: z.literal('schedule_followup'), commandId: id, reviewInvitationId: id }),
   // Asks again in a day.
   z.strictObject({ operation: z.literal('later'), commandId: id, reviewInvitationId: id }),
-  // Moves a waiting review, as an Agent proposal in the user's own reply suggested.
+  // Restores the schedule preceding a change recorded in the user's own reply.
   z.strictObject({
-    operation: z.literal('reschedule'), commandId: id, reviewInvitationId: id, afterDays: z.int().min(1).max(30),
+    operation: z.literal('undo_reschedule'), commandId: id,
     proposal: z.strictObject({ requestId: id, blockId: id }),
   }),
   // Cancels the topic's waiting review and keeps later proposals from it unscheduled.

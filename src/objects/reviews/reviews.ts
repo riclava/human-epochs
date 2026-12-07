@@ -1,36 +1,26 @@
-import type { PoolClient } from "pg";
 import { reviewCommandSchema, type ReviewCommand } from "../../contracts/learning.js";
 import type { ObjectResults } from "../../contracts/objects.js";
+import { canStartConversationAt } from "../conversations/conversations.js";
 import type { ObjectDefinition } from "../definition.js";
-import { readProposal } from "../proposals.js";
-import { answerReviewInvitation, claimReviewHint, moveReviewInvitation, scheduleFollowup, stopReviewReminders } from "./invitations.js";
+import { answerReviewInvitation, claimReviewHint, scheduleFollowup, stopReviewReminders } from "./invitations.js";
 import { publishReviewQuestion } from "./question.js";
 import { readLearningRecord, resumeReviewReminders, stopReviewTopic } from "./record.js";
-
-type RescheduleCommand = Extract<ReviewCommand, { operation: "reschedule" }>;
-
-// A reschedule the user confirmed from a proposal in their own reply. The result names the proposal, so every device
-// marks it as done.
-async function reschedule(db: PoolClient, userId: string, command: RescheduleCommand, now: Date) {
-  const { reviewInvitationId, afterDays, proposal } = command;
-  const block = await readProposal(db, userId, "review_schedule_proposal", proposal);
-  if (!block || block.reviewInvitationId !== reviewInvitationId || block.afterDays !== afterDays) return "missing";
-  if (!await moveReviewInvitation(db, userId, reviewInvitationId, new Date(now.getTime() + afterDays * 86_400_000))) return "missing";
-  return { proposalBlockId: proposal.blockId };
-}
+import { undoReviewSchedule } from "./reschedule.js";
 
 function objectOf(command: ReviewCommand) {
   if ("reviewInvitationId" in command) return command.reviewInvitationId;
   return command.operation === "stop_topic" ? command.originRequestId : null;
 }
 
-export const reviewObject: ObjectDefinition<"review", "missing" | "conflict"> = {
+export const reviewObject: ObjectDefinition<"review", "missing" | "conflict" | "invalid_location" | "reschedule_changed"> = {
   type: "review",
   schema: reviewCommandSchema,
   invalid: "请刷新后再试。",
   refusals: {
     missing: [404, "这个复习已不可用。请刷新后再试。"],
     conflict: [409, "对话已更新，请查看最新消息。"],
+    invalid_location: [404, "这个项目或目录已不可用。请选择其他位置后再试。"],
+    reschedule_changed: [409, "这项复习已更新，无法撤销这次改期。"],
   },
   read: (db, userId) => readLearningRecord(db, userId),
   async execute(db, userId, command, { now }) {
@@ -39,10 +29,14 @@ export const reviewObject: ObjectDefinition<"review", "missing" | "conflict"> = 
       case "accept":
       case "start_review": {
         const { operation, conversationId, commandId, reviewInvitationId } = command;
+        const locationId = operation === "accept" ? command.locationId : undefined;
         const started = await answerReviewInvitation(db, userId, reviewInvitationId, now(), {
           operation,
           question: { conversationId, questionRequestId: commandId },
-          publishQuestion: question => publishReviewQuestion(db, userId, conversationId, commandId, reviewInvitationId, question),
+          async publishQuestion(question) {
+            if (locationId && !await canStartConversationAt(db, userId, conversationId, locationId)) return "invalid_location";
+            return publishReviewQuestion(db, userId, conversationId, commandId, reviewInvitationId, question, locationId);
+          },
         });
         return typeof started === "string" ? started : done(started);
       }
@@ -54,9 +48,9 @@ export const reviewObject: ObjectDefinition<"review", "missing" | "conflict"> = 
         return await claimReviewHint(db, userId, command.reviewInvitationId, now()) ? done(null) : "missing";
       case "schedule_followup":
         return await scheduleFollowup(db, userId, command.reviewInvitationId) ? done(null) : "missing";
-      case "reschedule": {
-        const moved = await reschedule(db, userId, command, now());
-        return typeof moved === "string" ? moved : done(moved);
+      case "undo_reschedule": {
+        const undone = await undoReviewSchedule(db, userId, command.proposal, now());
+        return typeof undone === "string" ? undone : { objectId: undone.reviewInvitationId, result: null };
       }
       case "stop_topic":
         return await stopReviewTopic(db, userId, command.originRequestId) ? done(null) : "missing";

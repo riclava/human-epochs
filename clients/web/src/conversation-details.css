@@ -33,7 +33,7 @@
   font-weight: 500;
   line-height: 1.4;
 }
-.conversation-details-section-heading, .conversation-details-dialog-heading {
+.conversation-details-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -71,23 +71,16 @@
 .conversation-details-empty { padding-block: var(--space-1); }
 .conversation-details-library { margin-block-start: var(--space-1); }
 
-.conversation-details-dialog {
+.ui-modal.conversation-details-dialog {
+  --dialog-width: 21rem;
   inset: var(--space-2) var(--space-2) auto auto;
-  width: min(calc(100% - 2 * var(--space-2)), 21rem);
-  max-width: none;
-  max-height: calc(100dvh - 2 * var(--space-2));
   margin: 0;
-  padding: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 0;
-  border-radius: var(--radius-panel);
-  background: var(--color-panel);
-  color: var(--color-ink);
 }
-.conversation-details-dialog::backdrop { background: var(--color-backdrop); }
-.conversation-details-dialog-heading { padding-block-end: var(--space-2); }
-.conversation-details-dialog-heading h2 { font-size: var(--text-section); }
+.conversation-details-dialog-body { padding-block: var(--space-3); }
+.conversation-details-dialog-body .conversation-details-section + .conversation-details-section {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-3);
+}
 
 @media (pointer: coarse) {
   .conversation-details-icon { width: var(--icon-target); }

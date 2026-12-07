@@ -135,11 +135,24 @@ test('快捷键新建对话，侧栏收成一列图标并在刷新后保持', as
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('你想弄懂什么？')
   await expect(composer(page)).toBeFocused()
 
-  const collapse = page.getByRole('button', { name: '收起侧栏' })
+  const sidebar = page.getByRole('complementary', { name: '工作区侧栏' })
+  const collapse = sidebar.getByRole('button', { name: '收起侧栏' })
   const position = (await collapse.boundingBox())!
-  const rail = (await page.locator('.workspace-rail').boundingBox())!
+  const rail = (await sidebar.locator('.workspace-rail').boundingBox())!
   expect(position.x + position.width / 2).toBeCloseTo(rail.x + rail.width / 2)
   expect(position.y + position.height).toBeLessThanOrEqual(rail.y)
+  for (const item of [sidebar.getByRole('link', { name: 'Throughline 对话' }),
+    sidebar.getByRole('button', { name: '只显示有新回复的对话' }), sidebar.getByRole('button', { name: '搜索对话' })]) {
+    const box = (await item.boundingBox())!
+    expect(box.y + box.height / 2).toBeCloseTo(position.y + position.height / 2, 0)
+  }
+  const newChat = (await sidebar.getByRole('button', { name: '新对话' }).boundingBox())!
+  const history = (await list(page).boundingBox())!
+  expect(newChat.y).toBeGreaterThanOrEqual(position.y + position.height)
+  expect(newChat.y - rail.y).toBeLessThanOrEqual(16)
+  const historyGap = history.y - newChat.y - newChat.height
+  expect(historyGap).toBeGreaterThanOrEqual(0)
+  expect(historyGap).toBeLessThanOrEqual(32)
   await collapse.click()
   const expand = page.getByRole('button', { name: '展开侧栏' })
   await expect(expand).toBeFocused()
@@ -174,6 +187,13 @@ test('手机对话用一条标题栏，抽屉关闭后回到导航按钮，可�
     await expect(header.getByRole('heading', { name: '如何用北斗七星找到北极星？' })).toBeVisible()
     await expect(phone.locator('.workspace-mobile-header')).toHaveCount(0)
     await expectShortConversationLayout(phone)
+
+    await phone.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+    await phone.keyboard.press('ControlOrMeta+K')
+    await expect(menuField(phone)).toBeFocused()
+    await phone.keyboard.press('Escape')
+    await expect(menu(phone)).toBeHidden()
+    await expect(phone.locator('body')).toBeFocused()
 
     await navigation.click()
     await expect(drawer.getByRole('button', { name: '收起导航' })).toBeFocused()
@@ -219,7 +239,7 @@ test('对话顶部的「⋯」可以重命名和删除这个对话', async ({ pa
 
   await actions.click()
   await main.getByRole('button', { name: '删除' }).click()
-  const confirm = page.getByRole('dialog', { name: '删除这个对话？' })
+  const confirm = page.getByRole('alertdialog', { name: '删除这个对话？' })
   await expect(confirm).toContainText('星图入门')
   await confirm.getByRole('button', { name: '删除对话' }).click()
   await expect(confirm).toBeHidden()
@@ -236,7 +256,19 @@ test('新对话的开场问题垂直居中，首轮消息从顶部开始，回�
   await composer(page).press('Enter')
   await expect(composer(page)).toHaveAccessibleDescription('写下一条消息再发送。')
   await expectComposerAtBottom(page)
-  await say(page, '我想学会看星图。')
+  const message = '我想学会看星图。'
+  const field = composer(page)
+  await field.fill(message)
+  const composingEnter = await field.evaluate(input => input.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true, isComposing: true,
+  })))
+  expect(composingEnter).toBe(true)
+  await field.press('End')
+  await field.press('Shift+Enter')
+  await expect(field).toHaveValue(message + '\n')
+  await field.press('Enter')
+  await expect(log(page).getByText(message, { exact: true })).toHaveCount(1)
+  await expect(send(page)).toBeEnabled()
   const conversationId = /#\/c\/([0-9a-f-]{36})$/u.exec(page.url())![1]
   const snapshot: ConversationSnapshot = await (await page.request.get('/api/conversations/' + conversationId)).json()
   const turn = snapshot.turns.at(-1)!
@@ -341,11 +373,18 @@ test('置顶的对话排在侧栏最上面，归档的离开侧栏，写一条�
   await say(page, 'Python 怎么读取 CSV？')
 
   // Pinning moves the row into its own group, and focus follows it.
-  await list(page).getByRole('button', { name: '我想学会看星图。 的操作' }).click()
-  await list(page).getByRole('button', { name: '置顶', exact: true }).click()
+  const starActions = list(page).getByRole('button', { name: '我想学会看星图。 的操作' })
+  const pin = list(page).getByRole('button', { name: '置顶', exact: true })
+  await starActions.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(pin).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(starActions).toBeFocused()
+  await starActions.press('Enter')
+  await pin.click()
   await expect(list(page).getByRole('list', { name: '置顶' }).getByRole('link')).toHaveText(['我想学会看星图。'])
   await expect(list(page).getByRole('list', { name: '其他对话' }).getByRole('link')).toHaveText(['Python 怎么读取 CSV？'])
-  await expect(list(page).getByRole('button', { name: '我想学会看星图。 的操作' })).toBeFocused()
+  await expect(starActions).toBeFocused()
 
   // Archiving from the header keeps the conversation open and takes it, pin and all, out of the sidebar.
   await list(page).getByRole('link', { name: '我想学会看星图。' }).click()

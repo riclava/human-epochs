@@ -6,6 +6,8 @@ import { useObject } from './objects-client'
 import { conversationHref } from './routes'
 import { ConfirmDialog, formatCount, formatDay, matchesQuery, RowActions } from './ui'
 import { SourceSite } from './SourceSite'
+import { Button } from './ui/controls'
+import { Box, Heading, ListItem, Paragraph, UnorderedList } from './ui/elements'
 
 export function LibraryMaterials({ userId, onUnauthorized, initial, onChange, query, headingRef }: LibrarySectionProps<'material'>) {
   const { view, loadError, reload: load, send } = useObject('material', userId, onUnauthorized, { initial, onChange })
@@ -39,34 +41,34 @@ export function LibraryMaterials({ userId, onUnauthorized, initial, onChange, qu
   }
 
   const shown = materials?.filter(item => matchesQuery(query, item.label, item.sourceUrl)) ?? []
-  return <div className="material-library-page">
-    <p role="status" className="sr-only">{status}</p>
-    {loadError && <div className="notice notice-error">
-      <p role="alert">暂时无法读取材料。请检查网络连接后重试。</p>
-      <button type="button" onClick={() => void load()}>重新读取</button>
-    </div>}
-    {materials && !materials.length && <div className="empty-state"><p className="empty-state-title">还没有保存过材料</p>
-      <p>在对话里用「添加材料」讨论原文后，可以在这里找到它。</p></div>}
-    {materials && materials.length > 0 && !shown.length && <p className="empty-state">没有找到「{query}」相关的材料。</p>}
-    {shown.length > 0 && <ul className="object-list material-items">
-      {shown.map(item => <li key={item.id} className="object-row">
-        <div className="object-main">
-          <h2 className="object-title">{item.label}</h2>
-          <p className="object-detail">{formatCount(item.length)} 字 · {item.sourceUrl && item.fetchedAt
+  return <Box className="material-library-page">
+    <Paragraph role="status" className="sr-only">{status}</Paragraph>
+    {loadError && <Box className="notice notice-error">
+      <Paragraph role="alert">暂时无法读取材料。请检查网络连接后重试。</Paragraph>
+      <Button type="button" onClick={() => void load()}>重新读取</Button>
+    </Box>}
+    {materials && !materials.length && <Box className="empty-state"><Paragraph className="empty-state-title">还没有保存过材料</Paragraph>
+      <Paragraph>在对话里用「添加材料」讨论原文后，可以在这里找到它。</Paragraph></Box>}
+    {materials && materials.length > 0 && !shown.length && <Paragraph className="empty-state">没有找到「{query}」相关的材料。</Paragraph>}
+    {shown.length > 0 && <UnorderedList className="object-list material-items">
+      {shown.map(item => <ListItem key={item.id} className="object-row">
+        <Box className="object-main">
+          <Heading level={2} className="object-title">{item.label}</Heading>
+          <Paragraph className="object-detail">{formatCount(item.length)} 字 · {item.sourceUrl && item.fetchedAt
             ? <>{formatDay(item.fetchedAt)} 读取自 <SourceSite url={item.sourceUrl} /></> : <>{formatDay(item.createdAt)} 保存</>} · {item.conversations
-            ? `用于 ${item.conversations} 个对话` : '还没有在对话里使用'}</p>
-        </div>
+            ? `用于 ${item.conversations} 个对话` : '还没有在对话里使用'}</Paragraph>
+        </Box>
         <RowActions label={item.label + ' 的操作'}>{close => <>
-          <button type="button" onClick={() => { close(false); discuss(item) }} aria-label={`在新对话中讨论 ${item.label}`}>在新对话中讨论</button>
-          <button type="button" className="danger" aria-label={`删除 ${item.label}`} onClick={event => {
+          <Button type="button" onClick={() => { close(false); discuss(item) }} aria-label={`在新对话中讨论 ${item.label}`}>在新对话中讨论</Button>
+          <Button type="button" className="danger" aria-label={`删除 ${item.label}`} onClick={event => {
             returnFocus.current = event.currentTarget.closest('.row-actions')?.querySelector<HTMLElement>('.row-actions-toggle') ?? null
             close(false)
             setFailure('')
             setDeleting(item)
-          }}>删除</button>
+          }}>删除</Button>
         </>}</RowActions>
-      </li>)}
-    </ul>}
+      </ListItem>)}
+    </UnorderedList>}
     <ConfirmDialog open={!!deleting} title="删除这份材料？" confirmLabel="删除材料" busyLabel="正在删除…" busy={busy} error={failure}
       onConfirm={() => void remove()} onClose={() => {
         setDeleting(null)
@@ -75,7 +77,7 @@ export function LibraryMaterials({ userId, onUnauthorized, initial, onChange, qu
         else returnFocus.current?.focus()
         deleted.current = false
       }}>
-      {deleting && <p>「{deleting.label}」的全文会被删除，无法恢复。读过它的对话里，相关回复和以它为依据的复习也会一并清除；对话本身和你发出的消息会保留。</p>}
+      {deleting && <Paragraph>「{deleting.label}」的全文会被删除，无法恢复。读过它的对话里，相关回复和以它为依据的复习也会一并清除；对话本身和你发出的消息会保留。</Paragraph>}
     </ConfirmDialog>
-  </div>
+  </Box>
 }

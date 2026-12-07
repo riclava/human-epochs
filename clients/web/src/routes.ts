@@ -14,7 +14,7 @@ export function conversationTurnRoute(hash: string) {
 }
 
 // The library keeps one section per kind of object the user owns.
-export const librarySections = ['conversations', 'materials', 'memories', 'goals', 'reviews', 'delegations'] as const
+export const librarySections = ['conversations', 'materials', 'memories', 'goals', 'reviews'] as const
 export type LibrarySection = typeof librarySections[number]
 export const libraryHref = (section?: LibrarySection) => (section ? `#/library/${section}` : '#/library') as `#/${string}`
 

@@ -5,7 +5,7 @@ import type { Executed } from "./commands.js";
 
 // What objects need from the deployment.
 export interface ObjectContext {
-  // The clock grants expire and reviews fall due by.
+  // Clock for review scheduling and command effects.
   now: () => Date;
 }
 

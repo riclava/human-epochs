@@ -4,7 +4,6 @@ import type { Library, ObjectType, ObjectViews } from '../../../src/contracts/ob
 import { HttpError, request } from './api'
 import { icons } from './icons'
 import { LibraryConversations } from './LibraryConversations'
-import { LibraryDelegations } from './LibraryDelegations'
 import { LibraryGoals } from './LibraryGoals'
 import { libraryItems } from './library-items'
 import { LibraryMaterials } from './LibraryMaterials'
@@ -13,6 +12,8 @@ import { LibraryReviews } from './LibraryReviews'
 import { libraryHref, libraryRoute, librarySections, type LibrarySection } from './routes'
 import { useHash } from './use-hash'
 import type { WorkspacePageProps } from './workspace-pages'
+import { Button, Input, Label, Link, NativeOption, NativeSelect } from './ui/controls'
+import { Box, Header, Heading, Inline, ListItem, Nav, Paragraph, UnorderedList } from './ui/elements'
 
 // What one section of the library gets: its object's view, already read with the rest of the library, a way to tell
 // the library about newer views, the search words and the page heading to return focus to.
@@ -52,11 +53,6 @@ const sections: Record<LibrarySection, Section> = {
     render: (shared, library, replace) => <LibraryReviews {...shared} initial={library.review} goals={library.goal.goals}
       onChange={view => replace('review', view)} />,
   },
-  delegations: {
-    label: '代办授权', description: 'Agent 可以在授权的期限和次数内直接执行代办。',
-    render: (shared, library, replace) => <LibraryDelegations {...shared} initial={library.delegation} goals={library.goal.goals}
-      onChange={view => replace('delegation', view)} />,
-  },
 }
 
 export const librarySectionLabel = (section: LibrarySection) => sections[section].label
@@ -67,34 +63,34 @@ const libraryCategories = [{ id: 'all' as const, label: '全部', href: libraryH
 
 function LibraryCategories({ section }: { section: LibrarySection | 'all' }) {
   return <>
-    <nav className="library-types" aria-label="资料类型">
-      {libraryCategories.map(({ id, href, label }) => <a key={id} href={href} aria-current={section === id ? 'page' : undefined}>{label}</a>)}
-    </nav>
-    <label className="library-category-picker">
-      <span className="sr-only">资料类型</span>
-      <select value={section} onChange={event => {
+    <Nav className="library-types" aria-label="资料类型">
+      {libraryCategories.map(({ id, href, label }) => <Link key={id} href={href} aria-current={section === id ? 'page' : undefined}>{label}</Link>)}
+    </Nav>
+    <Label className="library-category-picker">
+      <Inline className="sr-only">资料类型</Inline>
+      <NativeSelect value={section} onChange={event => {
         const category = libraryCategories.find(({ id }) => id === event.currentTarget.value)
         if (category) window.location.hash = category.href
       }}>
-        {libraryCategories.map(({ id, label }) => <option key={id} value={id}>{id === 'all' ? '全部资料' : label}</option>)}
-      </select>
-    </label>
+        {libraryCategories.map(({ id, label }) => <NativeOption key={id} value={id}>{id === 'all' ? '全部资料' : label}</NativeOption>)}
+      </NativeSelect>
+    </Label>
   </>
 }
 
 function LibrarySearch({ label, query, onChange }: { label: string; query: string; onChange: (query: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
-  return <div className="library-search" role="search">
+  return <Box className="library-search" role="search">
     {icons.search}
-    <input ref={input} type="search" aria-label={label} value={query} placeholder={label}
+    <Input ref={input} type="search" aria-label={label} value={query} placeholder={label}
       onChange={event => onChange(event.target.value)} />
-    {query && <button type="button" className="quiet" aria-label="清空搜索" onClick={() => {
+    {query && <Button type="button" className="quiet" aria-label="清空搜索" onClick={() => {
       onChange('')
       input.current?.focus()
     }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
       <path d="m6 6 12 12M18 6 6 18" />
-    </svg></button>}
-  </div>
+    </svg></Button>}
+  </Box>
 }
 
 export function LibraryView({ userId, onUnauthorized, heading, onConversationsChanged }: WorkspacePageProps) {
@@ -129,41 +125,41 @@ export function LibraryView({ userId, onUnauthorized, heading, onConversationsCh
   const current = section === 'all' ? null : sections[section]
   const filter = query.trim()
 
-  return <div className="page-content library">
-    <header className="page-heading library-heading">
-      <h1 id={heading.id} ref={headingRef} tabIndex={-1}>{current?.label ?? heading.text}</h1>
-    </header>
-    <div className="library-toolbar">
+  return <Box className="page-content library">
+    <Header className="page-heading library-heading">
+      <Heading level={1} id={heading.id} ref={headingRef} tabIndex={-1}>{current?.label ?? heading.text}</Heading>
+    </Header>
+    <Box className="library-toolbar">
       <LibraryCategories section={section} />
       <LibrarySearch label={current ? `搜索${current.label}` : '搜索资料库'} query={query} onChange={setQuery} />
-    </div>
-    <div className="library-section">
-      {current?.description && <p className="library-note">{current.description}</p>}
-      {loadError && <div className="notice notice-error">
-        <p role="alert">无法读取资料库。请检查网络连接后重试。</p>
-        <button type="button" onClick={() => void load()}>重新读取</button>
-      </div>}
-      {!loadError && !library && <p role="status" className="empty-state">正在读取资料库…</p>}
+    </Box>
+    <Box className="library-section">
+      {current?.description && <Paragraph className="library-note">{current.description}</Paragraph>}
+      {loadError && <Box className="notice notice-error">
+        <Paragraph role="alert">无法读取资料库。请检查网络连接后重试。</Paragraph>
+        <Button type="button" onClick={() => void load()}>重新读取</Button>
+      </Box>}
+      {!loadError && !library && <Paragraph role="status" className="empty-state">正在读取资料库…</Paragraph>}
       {library && (current
-        ? <div key={section}>{current.render({ userId, onUnauthorized, query: filter, headingRef }, library, replace)}</div>
+        ? <Box key={section}>{current.render({ userId, onUnauthorized, query: filter, headingRef }, library, replace)}</Box>
         : <LibraryOverview library={library} query={filter} />)}
-    </div>
-  </div>
+    </Box>
+  </Box>
 }
 
 // Everything at once, the most recent first, each linking to where it can be opened or changed.
 function LibraryOverview({ library, query }: { library: Library; query: string }) {
   const items = libraryItems(library, query)
   if (!items.length) return query
-    ? <p className="empty-state">没有找到「{query}」。换个说法，或者清空搜索看看全部内容。</p>
-    : <div className="empty-state"><p className="empty-state-title">还没有保存的资料</p>
-      <p>开始对话后，你的对话记录和添加的材料会出现在这里。</p>
-      <a className="button-link primary-link" href="#/">开始一段对话</a></div>
-  return <ul className="object-list" aria-label="全部资料">{items.slice(0, 100).map(item => <li key={item.section + item.id}>
-    <a className="library-overview-row" href={item.href}>
-      <span className="object-title">{item.title}</span>
-      <span className="library-overview-type">{sections[item.section].label}</span>
-      {item.detail && <span className="object-detail">{item.detail}</span>}
-    </a>
-  </li>)}</ul>
+    ? <Paragraph className="empty-state">没有找到「{query}」。换个说法，或者清空搜索看看全部内容。</Paragraph>
+    : <Box className="empty-state"><Paragraph className="empty-state-title">还没有保存的资料</Paragraph>
+      <Paragraph>开始对话后，你的对话记录和添加的材料会出现在这里。</Paragraph>
+      <Link className="button-link primary-link" href="#/">开始一段对话</Link></Box>
+  return <UnorderedList className="object-list" aria-label="全部资料">{items.slice(0, 100).map(item => <ListItem key={item.section + item.id}>
+    <Link className="library-overview-row" href={item.href}>
+      <Inline className="object-title">{item.title}</Inline>
+      <Inline className="library-overview-type">{sections[item.section].label}</Inline>
+      {item.detail && <Inline className="object-detail">{item.detail}</Inline>}
+    </Link>
+  </ListItem>)}</UnorderedList>
 }

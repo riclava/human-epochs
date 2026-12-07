@@ -1,5 +1,6 @@
 import type { ConversationContentDraft, ConversationMode, ConversationProgress, UserConversationTurn } from "../contracts/conversation.js";
 import type { ReviewOutcome, ReviewProposal } from "../objects/reviews/proposal.js";
+import type { ReviewScheduleTarget } from "../objects/reviews/reschedule.js";
 import { defaultAgentSettings, type AgentSettings } from "../contracts/agent-settings.js";
 import type { ObserveRun } from "./diagnostics.js";
 import { settleProposals, splitConversationReply, type ProposalContext } from "./conversation-blocks.js";
@@ -10,9 +11,10 @@ import { limitModelHistory } from "./model-history.js";
 import { runModelLoop } from "./model-loop.js";
 import { conversationPrompt, memoryDataNote } from "./prompts.js";
 import { generatePractice, type PracticeEvidence } from "./practice.js";
+import { resolveReviewSchedule, type ReviewScheduleContext } from "./review-schedule.js";
 
 export type TurnContext =
-  | { kind: "conversation"; history: ConversationMessage[]; memory?: string; proposals?: ProposalContext }
+  | { kind: "conversation"; history: ConversationMessage[]; memory?: string; proposals?: ProposalContext; reviewSchedule?: ReviewScheduleContext }
   | { kind: "material"; prompt: MaterialPrompt; publication?: MaterialPublication; currentGoalId?: string };
 
 export interface TurnReply {
@@ -20,6 +22,7 @@ export interface TurnReply {
   explanationSource?: UserConversationTurn["explanationSource"];
   review?: ReviewProposal;
   reviewOutcome?: ReviewOutcome;
+  reviewScheduleTarget?: ReviewScheduleTarget;
 }
 
 type TurnResult =
@@ -95,7 +98,7 @@ export function createTurnRunner(model: ModelClient | null, now = Date.now) {
                 : limitModelHistory(context.history, settings.historyBytes), format: "text",
             })
             : guideConversation(context.history);
-          output = textReply(reply.replace(/[\u0000\uD800-\uDFFF]/gu, "").trim(), context.proposals ?? { knownGoals: [] });
+          output = textReply(reply.replace(/[\u0000\uD800-\uDFFF]/gu, "").trim(), latest.content, context);
           break;
         }
         case "material": {
@@ -125,6 +128,24 @@ export function createTurnRunner(model: ModelClient | null, now = Date.now) {
   return { mode, runTurn, preparePractice };
 }
 
-function textReply(text: string, proposals: ProposalContext): TurnReply {
-  return { replyBlocks: text ? settleProposals(splitConversationReply(text), proposals) : [] };
+function textReply(text: string, message: string, context: Extract<TurnContext, { kind: "conversation" }>): TurnReply {
+  let reviewScheduleTarget: ReviewScheduleTarget | undefined;
+  const blocks = splitConversationReply(text, request => {
+    const resolved = resolveReviewSchedule(request, message, context.reviewSchedule);
+    if (resolved.block) {
+      reviewScheduleTarget = resolved.target;
+      return resolved.block;
+    }
+    return { kind: "text", text: reviewScheduleClarification(resolved.problem, message) };
+  });
+  const replyBlocks = settleProposals(blocks, context.proposals ?? { knownGoals: [] });
+  return reviewScheduleTarget ? { replyBlocks, reviewScheduleTarget } : { replyBlocks };
+}
+
+function reviewScheduleClarification(problem: "no_review" | "topic" | "date" | "unclear", message: string) {
+  const chinese = /\p{Script=Han}/u.test(message);
+  if (problem === "no_review") return chinese ? "目前没有可改期的复习。" : "There are no pending reviews to reschedule.";
+  if (problem === "topic") return chinese ? "你想调整哪项复习？请告诉我它的主题。" : "Which review would you like to reschedule?";
+  if (problem === "date") return chinese ? "你想把复习改到哪一天？请告诉我具体日期或时间。" : "What date or time should I move the review to?";
+  return chinese ? "请告诉我想改哪项复习，以及新的日期。" : "Which review should I move, and to what date?";
 }

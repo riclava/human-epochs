@@ -1,20 +1,18 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useRef, useState } from 'react'
 import type {
-  ConversationSnapshot, DelegationProposalBlock, GoalProgressBlock, GoalProposalBlock, ReviewScheduleBlock,
+  ConversationSnapshot, GoalProgressBlock, GoalProposalBlock, ReviewScheduleBlock,
 } from '../../../src/contracts/conversation'
-import { delegationActionLabels, memoryKindLabels, type DelegationGrant, type DelegationView } from '../../../src/contracts/delegation'
 import type { LearningGoal } from '../../../src/contracts/learning-goal'
 import type { Unsent } from './objects-client'
 import { libraryHref } from './routes'
+import { Button, Link } from './ui/controls'
+import { Box, Heading, Paragraph, Section, Time } from './ui/elements'
 
-// What proposal cards in a conversation act with: the user's goals and grants, and what became of each proposal.
 export interface Proposals {
   goals: LearningGoal[] | null
   run: (command: Unsent<'goal'>) => Promise<string | null>
-  delegations: DelegationView | null
-  runDelegation: (command: Unsent<'delegation'>) => Promise<string | null>
-  outcomes: ConversationSnapshot['proposalOutcomes']
-  reschedule: (block: ReviewScheduleBlock, requestId: string) => Promise<string | null>
+  reviewScheduleOutcomes: ConversationSnapshot['reviewScheduleOutcomes']
+  undoReschedule: (requestId: string, blockId: string) => Promise<string | null>
 }
 
 export const ProposalsContext = createContext<Proposals | null>(null)
@@ -38,11 +36,11 @@ function useConfirm() {
 function Actions({ headingId, label, busyLabel, disabled, busy, failure, onConfirm }: {
   headingId: string; label: string; busyLabel: string; disabled: boolean; busy: boolean; failure: string; onConfirm: () => void
 }) {
-  return <div className="goal-proposal-actions">
-    <button type="button" onClick={onConfirm} disabled={disabled || busy} aria-describedby={failure ? headingId + '-error' : undefined}>
-      {busy ? busyLabel : label}</button>
-    {failure && <p id={headingId + '-error'} role="alert" className="form-error">{failure}</p>}
-  </div>
+  return <Box className="goal-proposal-actions">
+    <Button type="button" onClick={onConfirm} disabled={disabled || busy} aria-describedby={failure ? headingId + '-error' : undefined}>
+      {busy ? busyLabel : label}</Button>
+    {failure && <Paragraph id={headingId + '-error'} role="alert" className="form-error">{failure}</Paragraph>}
+  </Box>
 }
 
 // An Agent proposal in a reply. Accepting it creates the goal; every device then shows it as taken.
@@ -57,19 +55,18 @@ export function GoalProposalCard({ block, requestId }: { block: GoalProposalBloc
     status: 'active', proposal: { requestId, blockId: block.id },
   }) : null)
 
-  return <section className="goal-proposal" aria-labelledby={headingId}>
-    <p className="goal-proposal-label">提议的学习目标</p>
-    <h3 id={headingId}>{block.title}</h3>
-    {block.motivation && <p>为什么想学：{block.motivation}</p>}
-    {taken ? <p className="goal-proposal-state" role="status">已设为学习目标。<a href={libraryHref('goals')}>查看学习目标</a></p>
-      : sameTitle ? <p className="goal-proposal-state">已有同名的学习目标。<a href={libraryHref('goals')}>查看学习目标</a></p>
+  return <Section className="goal-proposal" aria-labelledby={headingId}>
+    <Paragraph className="goal-proposal-label">提议的学习目标</Paragraph>
+    <Heading level={3} id={headingId}>{block.title}</Heading>
+    {block.motivation && <Paragraph>为什么想学：{block.motivation}</Paragraph>}
+    {taken ? <Paragraph className="goal-proposal-state" role="status">已设为学习目标。<Link href={libraryHref('goals')}>查看学习目标</Link></Paragraph>
+      : sameTitle ? <Paragraph className="goal-proposal-state">已有同名的学习目标。<Link href={libraryHref('goals')}>查看学习目标</Link></Paragraph>
       : <Actions headingId={headingId} label="设为学习目标" busyLabel="正在保存…" disabled={!proposals?.goals} busy={busy} failure={failure}
         onConfirm={() => void accept()} />}
-  </section>
+  </Section>
 }
 
-// New progress the Agent suggests for the conversation's goal. Keeping it is an ordinary update of the goal; once the
-// goal's progress reads the same, every device shows it as kept. Under a grant it was written with the reply.
+// Keeping suggested progress updates the goal. Once the goal's progress reads the same, each device shows it as kept.
 export function GoalProgressCard({ block }: { block: GoalProgressBlock }) {
   const proposals = useContext(ProposalsContext)
   const { busy, failure, confirm } = useConfirm()
@@ -80,70 +77,60 @@ export function GoalProgressCard({ block }: { block: GoalProgressBlock }) {
     title: goal.title, motivation: goal.motivation, progress: block.progress, status: goal.status,
   }) : null)
 
-  return <section className="goal-proposal" aria-labelledby={headingId}>
-    <p className="goal-proposal-label">{proposals?.outcomes[block.id] === 'delegated' ? '按代办授权更新了目标进展' : '提议更新目标进展'}</p>
-    <h3 id={headingId}>{goal?.title ?? '学习目标'}</h3>
-    <p>{block.progress}</p>
-    {proposals?.goals && !goal ? <p className="goal-proposal-state">这个目标已删除。</p>
-      : proposals?.outcomes[block.id] === 'delegated'
-        ? <p className="goal-proposal-state">已直接更新，不用你确认。<a href={libraryHref('delegations')}>查看或撤销</a></p>
-      : goal?.progress === block.progress ? <p className="goal-proposal-state" role="status">已更新为目前进展。<a href={libraryHref('goals')}>查看学习目标</a></p>
+  return <Section className="goal-proposal" aria-labelledby={headingId}>
+    <Paragraph className="goal-proposal-label">提议更新目标进展</Paragraph>
+    <Heading level={3} id={headingId}>{goal?.title ?? '学习目标'}</Heading>
+    <Paragraph>{block.progress}</Paragraph>
+    {proposals?.goals && !goal ? <Paragraph className="goal-proposal-state">这个目标已删除。</Paragraph>
+      : goal?.progress === block.progress ? <Paragraph className="goal-proposal-state" role="status">已更新为目前进展。<Link href={libraryHref('goals')}>查看学习目标</Link></Paragraph>
       : <>
-        {goal?.progress && <p className="goal-proposal-state">原来的进展：{goal.progress}</p>}
+        {goal?.progress && <Paragraph className="goal-proposal-state">原来的进展：{goal.progress}</Paragraph>}
         <Actions headingId={headingId} label="更新目前进展" busyLabel="正在保存…" disabled={!goal} busy={busy} failure={failure}
           onConfirm={() => void keep()} />
       </>}
-  </section>
+  </Section>
 }
 
-function grantOf(block: DelegationProposalBlock): DelegationGrant | null {
-  const period = { days: block.days, maxUses: block.maxUses }
-  if (block.action === 'goal_progress') return block.goalId ? { action: block.action, goalId: block.goalId, ...period } : null
-  if (block.action === 'save_memory') return block.memoryKinds ? { action: block.action, memoryKinds: block.memoryKinds, ...period } : null
-  return { action: block.action, ...period }
-}
+const reviewDateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long', timeStyle: 'short', hourCycle: 'h23' })
 
-// A grant the Agent suggests after the user asked it to act without asking. Nothing is granted until the user accepts.
-export function DelegationProposalCard({ block, requestId }: { block: DelegationProposalBlock; requestId: string }) {
-  const proposals = useContext(ProposalsContext)
-  const { busy, failure, confirm } = useConfirm()
-  const view = proposals?.delegations
-  const taken = view?.delegations.find(item => item.proposalBlockId === block.id)
-  const goal = block.goalId ? proposals?.goals?.find(item => item.id === block.goalId) : undefined
-  const headingId = 'delegation-proposal-' + block.id
-  const grant = grantOf(block)
-  const accept = () => confirm(async () => proposals && grant
-    ? proposals.runDelegation({ operation: 'grant', grant, proposal: { requestId, blockId: block.id } }) : null)
-
-  return <section className="goal-proposal" aria-labelledby={headingId}>
-    <p className="goal-proposal-label">提议代办授权</p>
-    <h3 id={headingId}>{delegationActionLabels[block.action]}{goal ? `：${goal.title}` : ''}</h3>
-    {block.memoryKinds && <p>可以保存：{block.memoryKinds.map(kind => memoryKindLabels[kind]).join('、')}</p>}
-    <p>{block.days} 天内最多 {block.maxUses} 次{block.reason ? ` · ${block.reason}` : ''}</p>
-    {taken ? <p className="goal-proposal-state" role="status">已授权。<a href={libraryHref('delegations')}>查看代办授权</a></p>
-      : <>
-        <p className="goal-proposal-state">授权后，Agent 会在期限和次数内直接处理。你可以在「代办授权」里查看和撤销。</p>
-        <Actions headingId={headingId} label="授权" busyLabel="正在授权…" disabled={!view || !grant} busy={busy} failure={failure}
-          onConfirm={() => void accept()} />
-      </>}
-  </section>
-}
-
-// Moving the waiting review, as the user asked. Under a grant it moved with the reply.
 export function ReviewScheduleCard({ block, requestId }: { block: ReviewScheduleBlock; requestId: string }) {
   const proposals = useContext(ProposalsContext)
   const { busy, failure, confirm } = useConfirm()
-  const outcome = proposals?.outcomes[block.id]
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [undoSaved, setUndoSaved] = useState(false)
+  const outcome = proposals?.reviewScheduleOutcomes[block.id]
   const headingId = 'review-schedule-' + block.id
-  const move = () => confirm(async () => proposals ? proposals.reschedule(block, requestId) : null)
+  const moved = outcome?.status === 'moved' && !undoSaved
+  const undoable = moved && outcome.undoable
+  let status = '正在读取改期结果…'
+  if (outcome?.status === 'unavailable') status = '未能调整复习时间。'
+  if (outcome?.status === 'unchanged') status = '复习仍安排在'
+  if (moved) status = '复习已改到'
+  if (outcome?.status === 'undone' || undoSaved) status = '已撤销改期。'
+  const dueAt = moved || outcome?.status === 'undone' || outcome?.status === 'unchanged' ? outcome.dueAt : undefined
 
-  return <section className="goal-proposal" aria-labelledby={headingId}>
-    <p className="goal-proposal-label">{outcome === 'delegated' ? '按代办授权调整了复习时间' : '提议调整复习时间'}</p>
-    <h3 id={headingId}>{block.topic}</h3>
-    <p>改到 {block.afterDays} 天后</p>
-    {outcome === 'delegated' ? <p className="goal-proposal-state">已直接改期，不用你确认。<a href={libraryHref('delegations')}>查看或撤销</a></p>
-      : outcome === 'accepted' ? <p className="goal-proposal-state" role="status">已改期。<a href={libraryHref('reviews')}>查看复习记录</a></p>
-      : <Actions headingId={headingId} label="改期" busyLabel="正在改期…" disabled={!proposals} busy={busy} failure={failure}
-        onConfirm={() => void move()} />}
-  </section>
+  const undo = (button: HTMLButtonElement) => confirm(async () => {
+    if (!proposals) return null
+    const problem = await proposals.undoReschedule(requestId, block.id)
+    if (!problem) {
+      if (document.activeElement === button) heading.current?.focus()
+      setUndoSaved(true)
+    }
+    return problem
+  })
+
+  return <Section className="goal-proposal" aria-labelledby={headingId}>
+    <Heading level={3} ref={heading} id={headingId} tabIndex={-1}>{block.topic}</Heading>
+    <Paragraph className="goal-proposal-state" role="status">
+      {busy ? '正在撤销改期…' : status}
+      {!busy && dueAt && <>{outcome?.status === 'undone' && '复习恢复到'} <Time dateTime={dueAt}>{reviewDateTime.format(new Date(dueAt))}</Time>。</>}
+    </Paragraph>
+    {undoable ? <Box className="review-actions">
+      <Button type="button" aria-label={`撤销改期：${block.topic}`} aria-disabled={busy}
+        aria-describedby={failure ? headingId + '-error' : undefined}
+        onClick={event => void undo(event.currentTarget)}>撤销改期</Button>
+    </Box> : moved && !failure &&
+      <Paragraph className="goal-proposal-state">这次改期已不可撤销。</Paragraph>}
+    {failure && <Paragraph id={headingId + '-error'} role="alert" className="form-error">{failure}</Paragraph>}
+  </Section>
 }

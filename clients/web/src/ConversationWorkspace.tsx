@@ -1,18 +1,29 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { User } from '../../../src/contracts/session'
+import { AccountView } from './AccountView'
+import { AgentSettings } from './AgentSettings'
 import { CommandMenu, type Command } from './CommandMenu'
+import { startConversationDraft } from './conversation-draft'
 import { icons } from './icons'
 import { librarySectionLabel } from './LibraryView'
 import { useObject } from './objects-client'
+import { ProjectMoveDialog } from './ProjectMoveDialog'
 import { useReminderRenewal } from './ReviewReminders'
 import { libraryHref, librarySections, searchHref } from './routes'
+import { settingsTitles, type SettingsPanel } from './SettingsDialog'
 import { shortcuts, useShortcuts } from './shortcuts'
 import { useConversationList } from './useConversationList'
+import { useConversationLocations } from './useConversationLocations'
 import { conversationHref, useWorkspacePages } from './workspace-pages'
 import { MobileWorkspaceControls, MobileWorkspaceDrawer, MobileWorkspaceHeader, useNarrowWorkspace, WorkspaceSidebar } from './WorkspaceSidebar'
+import { Box, Main, PageTitle, Paragraph } from './ui/elements'
 
 const sidebarKey = 'throughline:sidebar'
+const emptyLocations = [] as const
+
+type MoveToLocation = (locationId: string | null) => Promise<string | null>
+type LocationChoice = { locationId: string | null; move: MoveToLocation; opener: HTMLElement | null; fallback?: HTMLElement | null }
 
 // Whether this device keeps the sidebar folded into a rail, remembered across visits like Codex does.
 function useCollapsedSidebar() {
@@ -41,18 +52,29 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   const narrow = useNarrowWorkspace()
   const [collapsed, setCollapsed] = useCollapsedSidebar()
   const [menuOpen, setMenuOpen] = useState(false)
-  const { hash, current, navigation, home, conversationId } = useWorkspacePages(user)
+  const [settingsPanel, setSettingsPanel] = useState<SettingsPanel | null>(null)
+  const [locationChoice, setLocationChoice] = useState<LocationChoice | null>(null)
+  const [locationStatus, setLocationStatus] = useState('')
+  const { hash, current, navigation, home, conversationId } = useWorkspacePages()
   const conversations = useConversationList(user.id, onUnauthorized)
-  // Goals name the groups of the conversation list.
+  const projects = useObject('project', user.id, onUnauthorized)
+  const projectLocations = projects.view?.locations ?? emptyLocations
+  const listing = conversations.items.find(item => item.conversationId === conversationId)
+  const locations = useConversationLocations(projectLocations, conversationId, listing?.locationId)
+  const conversationCommands = useObject('conversation', user.id, onUnauthorized, { lazy: true, onChange: conversations.replace })
   const goals = useObject('goal', user.id, onUnauthorized)
   useReminderRenewal(user.id)
   const { href, title, paneClassName, View } = current
   const heading = { id: 'workspace-heading', text: title }
-  const location = conversationId ?? href
+  const location = conversationId ? conversationHref(conversationId) : href
   const previousLocation = useRef(location)
   const main = useRef<HTMLElement>(null)
   const collapseToggle = useRef<HTMLButtonElement>(null)
+  const navigationToggle = useRef<HTMLButtonElement>(null)
+  const commandOpener = useRef<HTMLElement | null>(null)
+  const settingsOpener = useRef<HTMLElement | null>(null)
   const composerFocus = useRef<string | null>(null)
+  const draftLocation = useRef<{ conversationId: string; locationId: string } | null>(null)
 
   useLayoutEffect(() => {
     if (narrow || !navigationOpen) return
@@ -73,12 +95,19 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
   const visited = useRef(hash)
   const { refresh: refreshConversations } = conversations
   const { reload: reloadGoals } = goals
+  const { reload: reloadProjects } = projects
   useEffect(() => {
     if (visited.current === hash) return
     visited.current = hash
     refreshConversations()
     void reloadGoals()
   }, [hash, refreshConversations, reloadGoals])
+
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') void reloadProjects() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [reloadProjects])
 
   useEffect(() => {
     if (current !== home || conversationId || !conversations.loaded) return
@@ -92,12 +121,55 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
     if (event.currentTarget.hash === window.location.hash) requestAnimationFrame(() => main.current?.focus())
   }
 
-  function startConversation() {
+  function startConversation(initialLocation?: string) {
     setNavigationOpen(false)
     const id = crypto.randomUUID()
+    if (initialLocation) {
+      locations.expandLocation(initialLocation)
+      if (!startConversationDraft(user.id, id, { locationId: initialLocation })) {
+        draftLocation.current = { conversationId: id, locationId: initialLocation }
+      }
+    }
     // With a mouse or a keyboard the new conversation is ready to type into; touch screens keep their keyboard closed.
     if (window.matchMedia('(pointer: fine)').matches) composerFocus.current = id
     window.location.hash = conversationHref(id)
+  }
+
+  const startUnfiledConversation = () => startConversation()
+
+  function showLocation(locationId: string) {
+    locations.requestLocationFocus(locationId)
+    if (narrow) setNavigationOpen(true)
+    else setCollapsed(false)
+  }
+
+  function chooseLocation(currentLocation: string | null, move: MoveToLocation, fallback?: HTMLElement | null) {
+    const active = document.activeElement
+    const opener = narrow && navigationOpen ? navigationToggle.current : active instanceof HTMLElement ? active : null
+    setNavigationOpen(false)
+    setLocationStatus('')
+    setLocationChoice({ locationId: currentLocation, move, opener, fallback })
+    void reloadProjects()
+  }
+
+  function locationReturnFocus() {
+    const { opener, fallback } = locationChoice ?? {}
+    return [opener, fallback].find(element => element?.isConnected && element.getClientRects().length) ?? main.current
+  }
+
+  function moveConversation(item: { conversationId: string; locationId: string | null }, onMoved?: () => void, fallback?: HTMLElement | null) {
+    chooseLocation(item.locationId, async destination => {
+      const outcome = await conversationCommands.send({ operation: 'set_location', conversationId: item.conversationId, locationId: destination })
+      if (!outcome.ok) {
+        refreshConversations()
+        void reloadProjects()
+        return outcome.problem
+      }
+      if (destination) locations.expandLocation(destination)
+      onMoved?.()
+      setLocationStatus(destination ? '已移动对话。' : '已将对话移出项目。')
+      return null
+    }, fallback)
   }
 
   function toggleSidebar() {
@@ -111,51 +183,92 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
     setCollapsed(!collapsed)
   }
 
+  function openCommandMenu() {
+    const active = document.activeElement
+    commandOpener.current = active instanceof HTMLElement && active !== document.body ? active : null
+    setMenuOpen(true)
+  }
+
+  function openSettings(panel: SettingsPanel, opener: HTMLElement | null) {
+    if (panel === 'operations' && !user.canManageAgentSettings) return
+    settingsOpener.current = narrow && navigationOpen ? navigationToggle.current : opener
+    setMenuOpen(false)
+    setNavigationOpen(false)
+    setSettingsPanel(panel)
+  }
+
+  function settingsReturnFocus() {
+    const opener = settingsOpener.current
+    return opener?.isConnected && opener.getClientRects().length ? opener : main.current
+  }
+  const closeSettings = () => setSettingsPanel(null)
+
   useShortcuts(name => {
-    if (name === 'commandMenu') return setMenuOpen(open => !open)
+    if (name === 'commandMenu') {
+      if (menuOpen) setMenuOpen(false)
+      else openCommandMenu()
+      return
+    }
     setMenuOpen(false)
     if (name === 'newConversation') startConversation()
     else toggleSidebar()
   })
 
   const commands: Command[] = [
-    { id: 'new', label: '新对话', icon: icons.newConversation, shortcut: shortcuts.newConversation, suggested: true, run: startConversation },
+    { id: 'new', label: '新对话', icon: icons.newConversation, shortcut: shortcuts.newConversation, suggested: true, run: startUnfiledConversation },
     { id: 'search', label: '搜索对话内容', keywords: '消息 回复 全文', icon: icons.search, href: searchHref(), suggested: true },
     { id: 'today', label: '今天', keywords: '复习 目标 待确认', icon: icons.today, href: '#/today', suggested: true },
     { id: 'library', label: '资料库', icon: icons.library, href: libraryHref(), suggested: true },
     ...librarySections.map(section => ({ id: 'library-' + section, label: librarySectionLabel(section), detail: '资料库', icon: icons.library,
       href: libraryHref(section) })),
-    { id: 'account', label: '账号设置', keywords: '名字 密码 邮箱 提醒 下载数据', icon: icons.account, href: '#/account' },
-    ...user.canManageAgentSettings ? [{ id: 'settings', label: '运行设置', keywords: '模型', icon: icons.settings, href: '#/settings' }] : [],
+    { id: 'account', label: settingsTitles.account, keywords: '名字 密码 邮箱 提醒 下载数据', icon: icons.account,
+      opensDialog: true, run: () => openSettings('account', commandOpener.current) },
+    ...user.canManageAgentSettings ? [{ id: 'settings', label: settingsTitles.operations, keywords: '模型 运行', icon: icons.settings,
+      opensDialog: true, run: () => openSettings('operations', commandOpener.current) }] : [],
     ...narrow ? [] : [{ id: 'sidebar', label: collapsed ? '展开侧栏' : '收起侧栏', icon: icons.sidebar,
       shortcut: shortcuts.sidebar, run: toggleSidebar }],
   ]
 
-  const mobileControls = { navigationOpen, onNavigationOpen: setNavigationOpen, onStartConversation: startConversation }
+  const mobileControls = { navigationOpen, navigationToggle, onNavigationOpen: setNavigationOpen, onStartConversation: startUnfiledConversation }
   const sidebarProps = {
     ...mobileControls, user, brand, hash, home, current, navigation, collapsed, collapseToggle, conversations,
-    goals: goals.view?.goals ?? null, conversationId, onToggleCollapsed: toggleSidebar,
-    onNavigate: onNavigationClick, onSearch: () => setMenuOpen(true), onSignOut, onUnauthorized,
+    conversationLocations: {
+      projects, expandedLocations: locations.expandedLocations, onToggleLocation: locations.toggleLocation,
+      onExpandLocation: locations.expandLocation, onStartProjectConversation: startConversation,
+      locationToFocus: locations.locationToFocus, onLocationFocused: locations.finishLocationFocus,
+    },
+    conversationId, onToggleCollapsed: toggleSidebar, onMoveConversation: moveConversation,
+    onNavigate: onNavigationClick, onSearch: openCommandMenu, onOpenSettings: openSettings, onSignOut, onUnauthorized,
   }
   const conversationHeader = narrow && current === home
 
   return (
-    <div className={collapsed ? 'workspace has-rail' : 'workspace'}>
-      <title>{title + ' · Throughline'}</title>
+    <Box className={collapsed ? 'workspace has-rail' : 'workspace'}>
+      <PageTitle>{title + ' · Throughline'}</PageTitle>
       {narrow ? <>
         {!conversationHeader && <MobileWorkspaceHeader {...sidebarProps} />}
         <MobileWorkspaceDrawer {...sidebarProps} />
       </> : <WorkspaceSidebar {...sidebarProps} />}
-      <main ref={main} id="main" tabIndex={-1} className={paneClassName} aria-labelledby={heading.id}>
-        <View key={conversationId ?? href} heading={heading} userId={user.id} user={user} onUnauthorized={onUnauthorized}
-          onAccountChanged={onAccountChanged} onAccountDeleted={onAccountDeleted}
+      <Main ref={main} id="main" tabIndex={-1} className={paneClassName} aria-labelledby={heading.id}>
+        <View key={conversationId ?? href} heading={heading} userId={user.id} onUnauthorized={onUnauthorized}
           conversationId={conversationId} onConversationsChanged={conversations.refresh} onConversationsReplaced={conversations.replace}
-          listing={conversations.items.find(item => item.conversationId === conversationId)}
+          listing={listing}
           focusComposer={!!conversationId && composerFocus.current === conversationId}
+          startingLocationId={draftLocation.current?.conversationId === conversationId ? draftLocation.current.locationId : undefined}
+          projectLocations={projectLocations} onMoveConversation={moveConversation} onChooseLocation={chooseLocation}
+          onConversationLocationRead={locations.readActiveLocation} onShowLocation={showLocation}
           mobileNavigation={conversationHeader ? <MobileWorkspaceControls {...mobileControls} /> : undefined} />
-      </main>
-      <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} conversations={conversations.items} goals={goals.view?.goals ?? null}
-        commands={commands} onNavigate={onNavigationClick} />
-    </div>
+      </Main>
+      {menuOpen && <CommandMenu onClose={() => setMenuOpen(false)} conversations={conversations.items} goals={goals.view?.goals ?? null}
+        projectLocations={projectLocations} commands={commands} onNavigate={onNavigationClick} opener={commandOpener} />}
+      <Paragraph className="sr-only" role="status">{locationStatus}</Paragraph>
+      {locationChoice && <ProjectMoveDialog locations={projectLocations} locationId={locationChoice.locationId}
+        loading={!projects.view && !projects.loadError} loadError={projects.loadError} onReload={reloadProjects}
+        onMove={locationChoice.move} onClose={() => setLocationChoice(null)} returnFocus={locationReturnFocus} />}
+      {settingsPanel === 'account' && <AccountView user={user} onUnauthorized={onUnauthorized} onAccountChanged={onAccountChanged}
+        onAccountDeleted={onAccountDeleted} onClose={closeSettings} returnFocus={settingsReturnFocus} />}
+      {settingsPanel === 'operations' && user.canManageAgentSettings && <AgentSettings userId={user.id}
+        onUnauthorized={onUnauthorized} onClose={closeSettings} returnFocus={settingsReturnFocus} />}
+    </Box>
   )
 }

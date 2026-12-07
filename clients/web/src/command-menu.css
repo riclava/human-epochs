@@ -1,5 +1,7 @@
 /* The command menu opens near the top of the screen, like Codex's: a search field over grouped results. */
-.command-menu {
+.ui-modal.command-menu {
+  display: flex;
+  flex-direction: column;
   width: min(calc(100% - var(--space-6)), 40rem);
   max-height: min(32rem, calc(100dvh - var(--space-12)));
   margin: max(var(--space-6), 12dvh) auto auto;
@@ -11,22 +13,29 @@
   box-shadow: var(--shadow-raised);
   overflow: hidden;
 }
-.command-menu[open] { display: flex; flex-direction: column; }
-.command-menu::backdrop { background: var(--color-backdrop); }
 
-/* The field draws its focus as a line under itself, so the results keep the menu's full width. */
-.command-field { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); border-bottom: 1px solid var(--color-border); }
-.command-field:has(input:focus-visible) { box-shadow: inset 0 -2px 0 var(--color-focus); }
+.command-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-panel);
+}
+.command-field:has(input:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 1px; }
 .command-field > svg { width: 1.125rem; height: 1.125rem; flex-shrink: 0; color: var(--color-muted); }
-.command-field input { flex: 1; min-height: 3.25rem; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.command-field input { flex: 1; min-height: var(--control-height); padding: 0; border: 0; border-radius: 0; background: transparent; }
 .command-field input:hover:not(:disabled) { border-color: transparent; }
 .command-field input:focus-visible { outline: none; }
 /* Codex has no clear button here; the browser's own one is drawn in its accent colour. */
 .command-field input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 
-.command-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); }
-.command-results section + section { margin-top: var(--space-2); }
-.command-results h2 { padding: var(--space-2) var(--space-3) var(--space-1); color: var(--color-muted); font-size: var(--text-caption); font-weight: 500; }
+.command-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-4); }
+.command-results section + section { margin-block-start: var(--space-2); border-block-start: 1px solid var(--color-border); padding-block-start: var(--space-1); }
+.command-results h2 { padding: var(--space-2) var(--space-2) var(--space-1); color: var(--color-muted); font-size: var(--text-caption); font-weight: 600; }
 .command-results ul { margin: 0; padding: 0; list-style: none; }
 .command-results li { line-height: 1.4; }
 .command-results :is(a, button) {
@@ -50,6 +59,8 @@
   .command-help { display: none; }
 }
 @media (max-width: 30em) {
-  .command-menu { margin-top: var(--space-3); }
+  .ui-modal.command-menu { margin-top: var(--space-3); }
+  .command-field { margin-inline: var(--space-3); }
+  .command-results { padding-inline: var(--space-3); }
   .command-detail { display: none; }
 }
