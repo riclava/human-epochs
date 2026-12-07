@@ -51,7 +51,7 @@ export function readServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const config = { ...parsed.data, mail, vapid, publicBaseUrl: (parsed.data.PUBLIC_BASE_URL ?? "http://127.0.0.1:5173").replace(/\/+$/u, "") };
   const mailProblems = [
     provider === "resend" && !parsed.data.MAIL_API_KEY && "MAIL_PROVIDER=resend 需要 MAIL_API_KEY。",
-    provider === "resend" && !parsed.data.MAIL_FROM && "MAIL_PROVIDER=resend 需要 MAIL_FROM，例如 Human Epochs <noreply@example.com>。",
+    provider === "resend" && !parsed.data.MAIL_FROM && "MAIL_PROVIDER=resend 需要 MAIL_FROM，例如 Throughline <noreply@example.com>。",
     !vapid && (publicKey || privateKey || subject) && "复习提醒需要同时设置 VAPID_PUBLIC_KEY、VAPID_PRIVATE_KEY 和 VAPID_SUBJECT。",
   ].filter(Boolean);
   if (!production) {

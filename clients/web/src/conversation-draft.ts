@@ -16,7 +16,7 @@ const DraftSchema = z.strictObject({
 })
 type Draft = z.infer<typeof DraftSchema>
 
-const draftKey = (userId: string, conversationId: string) => 'human-epochs:conversation-draft:' + userId + ':' + conversationId
+const draftKey = (userId: string, conversationId: string) => 'throughline:conversation-draft:' + userId + ':' + conversationId
 
 // Prepares a new conversation before it opens: under a goal, as "接着学" on the Today page does, or with a source to
 // discuss, as content shared from another app is. Says whether the draft was saved.

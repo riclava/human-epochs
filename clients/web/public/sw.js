@@ -1,6 +1,6 @@
-// Human Epochs service worker. It keeps one offline page for when the network is gone, and shows review reminders.
+// Throughline service worker. It keeps one offline page for when the network is gone, and shows review reminders.
 // Conversations need the server, so nothing else is cached.
-const cacheName = 'human-epochs-offline-v1'
+const cacheName = 'throughline-offline-v1'
 const offlinePage = '/offline.html'
 
 self.addEventListener('install', event => {
@@ -22,7 +22,7 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   let message = {}
   try { message = event.data ? event.data.json() : {} } catch { /* An unreadable message still shows a generic reminder. */ }
-  event.waitUntil(self.registration.showNotification(message.title || 'Human Epochs', {
+  event.waitUntil(self.registration.showNotification(message.title || 'Throughline', {
     body: message.body || '有一项复习到时间了。',
     tag: message.tag,
     icon: '/icon-192.png',
@@ -31,7 +31,7 @@ self.addEventListener('push', event => {
   }))
 })
 
-// Opening a reminder focuses an open Human Epochs window, or opens one, at Today.
+// Opening a reminder focuses an open Throughline window, or opens one, at Today.
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   const url = new URL(event.notification.data?.url || '/#/today', self.location.origin).href

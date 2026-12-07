@@ -1,6 +1,6 @@
-# Human Epochs
+# Throughline
 
-Human Epochs 是面向 Web 和 App 的通用学习 Agent。用户可以从自己想弄懂的问题出发，选择深入学习的方向。长期愿景是实现数字生命，让 Agent 从用户愿意分享的经历、选择和纠正中，逐渐理解这个人。[概要设计](docs/agent-design.md)
+Throughline 是面向 Web 和 App 的通用学习 Agent。用户可以从自己想弄懂的问题出发，选择深入学习的方向。长期愿景是实现数字生命，让 Agent 从用户愿意分享的经历、选择和纠正中，逐渐理解这个人。[概要设计](docs/agent-design.md)
 
 登录后可以直接提问或追问。换设备登录同一账号，可以接着读已有对话和回复中的引文。在线模式下讨论课程材料后，Agent 可以安排一道复习题，并在下次合适的时间从对话里邀请你试一试。
 
@@ -17,11 +17,13 @@ npm run db:seed
 npm run dev
 ```
 
-打开 [本地 Web](http://127.0.0.1:5173)。Alice 的邮箱是 `alice@example.test`，Bob 的邮箱是 `bob@example.test`，演示密码均为 `HumanEpochs-demo-1!`。
+打开 [本地 Web](http://127.0.0.1:5173)。Alice 的邮箱是 `alice@example.test`，Bob 的邮箱是 `bob@example.test`，演示密码均为 `Throughline-demo-1!`。
 
 `npm run dev` 同时启动 Web 和 API。
 
-数据库通过 Docker 卷持久化，映射到本机 55432 端口，服务端默认使用 3001，Web 开发服务器使用 5173。项目使用单一初始化迁移，API 在开始监听前核对迁移记录。使用旧数据库结构的开发环境需将 `DATABASE_URL` 指向新的空库，再运行迁移和演示初始化。重复执行当前版本的迁移和初始化会保留该库的账号与进度。生产环境禁止执行演示初始化。
+本地开发数据库固定使用 `throughline`，通过 `throughline` Compose 项目的 Docker 卷持久化，映射到本机 55432 端口。服务端默认使用 3001，Web 开发服务器使用 5173。项目使用单一初始化迁移，API 在开始监听前核对迁移记录。使用旧数据库结构的开发环境需将 `DATABASE_URL` 指向新的空库，再运行迁移和演示初始化。重复执行当前版本的迁移和初始化会保留该库的账号与进度。生产环境禁止执行演示初始化。
+
+已有开发环境切换到 Throughline 时，先停止占用 55432 的旧容器，保留其数据卷，再按 `.env.example` 更新 `DATABASE_URL` 并初始化新库。
 
 默认使用本地学习引导，根据对话帮助用户梳理学习目标和第一步。要启用模型回复，在服务端 `.env` 中设置 `MODEL_API_KEY`，按供应商填写 `MODEL_BASE_URL` 和 `MODEL_ID`，然后重启服务端。在线模式会把当前问题、相关前文和本轮获准的记忆发送到配置的模型服务。后台摘要任务也会向该模型发送所选用户原话。[配置示例](.env.example)
 
@@ -51,7 +53,9 @@ npm start
 
 ## 部署
 
-镜像包含编译后的服务端、页面产物和迁移文件，以非 root 用户运行，启动时自动执行迁移。用 Compose 同时运行应用和 PostgreSQL：
+镜像包含编译后的服务端、页面产物和迁移文件，以非 root 用户运行，启动时自动执行迁移。生产 Compose 项目名为 `throughline-production`，使用独立的数据卷。已有部署切换前应先备份数据库。
+
+用 Compose 同时运行应用和 PostgreSQL。
 
 ```sh
 cp .env.production.example .env.production   # 填写数据库密码、加密密钥和管理员邮箱
@@ -67,7 +71,7 @@ echo '<至少 10 位的密码>' | docker compose -f compose.production.yaml exec
 - **日志。** 生产环境向标准输出写 JSON 日志，包含请求方法、路径、状态和耗时，不记录请求体和 Cookie。
 - **邮件。** 确认邮箱和找回密码需要发信：设置 `MAIL_PROVIDER=resend`、`MAIL_API_KEY`、`MAIL_FROM` 和 `PUBLIC_BASE_URL`（用户打开网站的地址）。不设置时这两项功能关闭；本地开发默认把邮件写到服务端日志里，可以从日志复制链接。
 - **复习提醒。** 用 `npm run push:keys` 生成一对 VAPID 密钥，把输出的三行写进 `.env.production`（`VAPID_SUBJECT` 改成你的联系邮箱）。推送只能在 HTTPS 下使用；iPhone 和 iPad 需要先把网站添加到主屏幕，再从主屏幕打开后开启。不设置时这项功能关闭。
-- **备份。** 数据都在 PostgreSQL 中，可用 `docker compose -f compose.production.yaml exec db pg_dump -U human_epochs human_epochs > backup.sql` 备份。
+- **备份。** 数据都在 PostgreSQL 中，可用 `docker compose -f compose.production.yaml exec db pg_dump -U throughline throughline > backup.sql` 备份。
 
 ## 当前交付
 

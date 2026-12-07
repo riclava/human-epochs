@@ -91,7 +91,7 @@ export function ConversationTurnMessage({ turn, status, preview, memory, learnin
       </div>}
     </div>}
     <div className="agent-message">
-      <strong className="sr-only">Human Epochs</strong>
+      <strong className="sr-only">Throughline</strong>
       {blocks ? blocks.map(block => {
         if (block.kind === 'unavailable') return <p key={block.id}>{unavailableMessage}</p>
         if (block.kind === 'goal_proposal') return <GoalProposalCard key={block.id} block={block} requestId={turn.requestId} />

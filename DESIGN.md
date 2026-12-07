@@ -1,6 +1,6 @@
-# Human Epochs 界面设计
+# Throughline 界面设计
 
-工作区以提供的桌面设计稿为视觉基准。左侧是导航和对话历史，中间是消息与输入区，右侧是当前对话的学习详情。品牌、文案和各区内容使用 Human Epochs 的数据。
+工作区以提供的桌面设计稿为视觉基准。左侧是导航和对话历史，中间是消息与输入区，右侧是当前对话的学习详情。品牌、文案和各区内容使用 Throughline 的数据。
 
 [产品承诺](docs/agent-design.md) · [系统架构](docs/architecture.md) · [CSS 设计变量](clients/web/src/design-tokens.css)
 

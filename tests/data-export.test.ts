@@ -39,10 +39,10 @@ test('an export holds the user\'s own conversations, materials, memories, goals 
 
   const download = await server.inject({ url: '/api/account/export', headers: { cookie } })
   assert.equal(download.statusCode, 200)
-  assert.match(String(download.headers['content-disposition']), /^attachment; filename="human-epochs-\d{4}-\d{2}-\d{2}\.json"$/)
+  assert.match(String(download.headers['content-disposition']), /^attachment; filename="throughline-\d{4}-\d{2}-\d{2}\.json"$/)
   assert.equal(download.headers['cache-control'], 'private, no-store')
   const data = download.json()
-  assert.deepEqual([data.format, data.version, data.account.email], ['human-epochs-export', 1, user.email])
+  assert.deepEqual([data.format, data.version, data.account.email], ['throughline-export', 1, user.email])
   const [conversation] = data.conversations
   assert.equal(conversation.id, conversationId)
   assert.deepEqual(conversation.turns.map((item: { message: string; reply: string; sources: unknown }) => [item.message, item.reply, item.sources]),

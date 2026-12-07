@@ -29,7 +29,7 @@ test('忘记密码时通过邮件里的链接设置新密码，并直接登录',
   const other = await browser.newPage({ baseURL })
   await other.goto('/')
   await other.getByLabel('邮箱', { exact: true }).fill(user.email)
-  await other.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+  await other.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
   await other.getByRole('button', { name: '进入对话' }).click()
   await workspaceReady(other)
 

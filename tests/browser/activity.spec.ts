@@ -25,7 +25,7 @@ const test = base.extend<{ user: { id: string; email: string; pool: Pool }; phon
   },
 })
 
-const password = 'HumanEpochs-demo-1!'
+const password = 'Throughline-demo-1!'
 const composer = (page: Page) => page.getByRole('textbox', { name: '对话消息' })
 const send = (page: Page) => page.getByRole('button', { name: '发送消息' })
 const log = (page: Page) => page.getByRole('log', { name: '对话记录' })
@@ -106,14 +106,14 @@ test('运行设置仅管理员可访问，桌面与窄屏均可修改', async ({
   const settings = page.getByRole('main', { name: '运行设置' })
   await expect(settings).toBeFocused()
   await expect(settingsLink).toBeHidden()
-  await expect(page).toHaveTitle('运行设置 · Human Epochs')
+  await expect(page).toHaveTitle('运行设置 · Throughline')
   await accountMenu(page).click()
   await expect(settingsLink).toHaveAttribute('aria-current', 'page')
   await page.keyboard.press('Escape')
   await expect(accountMenu(page)).toBeFocused()
   await page.goBack()
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(page).toHaveTitle('对话 · Human Epochs')
+  await expect(page).toHaveTitle('对话 · Throughline')
   await page.goForward()
   await expect(settings).toBeFocused()
   for (const section of ['模型连接', '模型生成', '上下文与材料', '执行预算']) {
@@ -147,7 +147,7 @@ test('运行设置仅管理员可访问，桌面与窄屏均可修改', async ({
   await signOut(page)
   await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
   await signIn(page, 'bob@example.test', '/#/settings')
-  await expect(page).toHaveTitle('对话 · Human Epochs')
+  await expect(page).toHaveTitle('对话 · Throughline')
   await accountMenu(page).click()
   await expect(settingsLink).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -195,7 +195,7 @@ test('模型连接直接配置 Base URL 和 API Key，重新打开时密钥字�
 
 test('登录错误关联到凭据输入框，纠正后进入对话', async ({ page }) => {
   await page.goto('/')
-  await expect(page).toHaveTitle('登录 · Human Epochs')
+  await expect(page).toHaveTitle('登录 · Throughline')
   const email = page.getByLabel('邮箱', { exact: true })
   const passwordField = page.getByLabel('密码', { exact: true })
   await email.fill('alice@example.test')
@@ -212,7 +212,7 @@ test('登录错误关联到凭据输入框，纠正后进入对话', async ({ pa
     await expect(field).not.toHaveAttribute('aria-invalid', 'true')
   }
   await passwordField.press('Enter')
-  await expect(page).toHaveTitle('对话 · Human Epochs')
+  await expect(page).toHaveTitle('对话 · Throughline')
 })
 
 test('桌面与窄屏手机通过同一个文字输入框接续对话', async ({ page, phone, user }) => {
@@ -228,7 +228,7 @@ test('桌面与窄屏手机通过同一个文字输入框接续对话', async ({
   await today.press('Escape')
   await expect(toggle).toBeFocused()
   await toggle.press('Enter')
-  await phone.getByRole('dialog', { name: '工作区导航' }).getByRole('link', { name: 'Human Epochs 对话' }).press('Enter')
+  await phone.getByRole('dialog', { name: '工作区导航' }).getByRole('link', { name: 'Throughline 对话' }).press('Enter')
   await expect(phone.getByRole('main')).toBeFocused()
 
   const followUp = await sendText(phone, '我想写一首送给朋友的短诗。')

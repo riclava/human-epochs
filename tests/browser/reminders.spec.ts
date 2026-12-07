@@ -22,7 +22,7 @@ const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
 
 test('应用可以安装，开启复习提醒后到期的复习会推送到这台设备', async ({ page, user, request, playwright, baseURL }) => {
   const manifest = await (await request.get('/manifest.webmanifest')).json()
-  expect(manifest).toMatchObject({ name: 'Human Epochs', display: 'standalone', start_url: '/' })
+  expect(manifest).toMatchObject({ name: 'Throughline', display: 'standalone', start_url: '/' })
   expect((await request.get('/offline.html')).ok()).toBe(true)
 
   // Headless Chromium cannot reach a real push service and reports notifications as denied even when granted, so the
@@ -60,13 +60,13 @@ test('应用可以安装，开启复习提醒后到期的复习会推送到这�
   const { rows: [previous] } = await user.pool.query('SELECT revision, settings, connection FROM agent_settings')
   const service = await startPushService()
   try {
-    expect((await admin.post('/api/login', { data: { email: 'alice@example.test', password: 'HumanEpochs-demo-1!' } })).ok()).toBe(true)
+    expect((await admin.post('/api/login', { data: { email: 'alice@example.test', password: 'Throughline-demo-1!' } })).ok()).toBe(true)
     const { revision, settings } = agentSettingsViewSchema.parse(await (await admin.get('/api/agent-settings')).json())
     expect((await admin.put('/api/agent-settings', { data: { expectedRevision: revision, settings, connection: {
       baseUrl: testModelBaseUrl, modelId: 'test-reminder', apiKey: 'fixture-key' } } })).ok()).toBe(true)
     await page.goto('/')
     await page.getByLabel('邮箱', { exact: true }).fill(user.email)
-    await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+    await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
     await page.getByRole('button', { name: '进入对话' }).click()
     await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
     const conversation = page.url()

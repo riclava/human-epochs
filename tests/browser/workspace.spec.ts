@@ -25,7 +25,7 @@ const menuField = (page: Page) => menu(page).getByRole('searchbox', { name: '搜
 async function signIn(page: Page, email: string) {
   await page.goto('/')
   await page.getByLabel('邮箱', { exact: true }).fill(email)
-  await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+  await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
   await page.getByRole('button', { name: '进入对话' }).click()
   await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
   await expect(send(page)).toBeEnabled()
@@ -177,7 +177,7 @@ test('手机对话用一条标题栏，抽屉关闭后回到导航按钮，可�
 
     await navigation.click()
     await expect(drawer.getByRole('button', { name: '收起导航' })).toBeFocused()
-    await expect(drawer.getByRole('link', { name: 'Human Epochs 对话' })).toBeVisible()
+    await expect(drawer.getByRole('link', { name: 'Throughline 对话' })).toBeVisible()
     await expect(drawer.getByRole('link', { name: '如何用北斗七星找到北极星？' })).toBeVisible()
     await phone.keyboard.press('Escape')
     await expect(navigation).toBeFocused()

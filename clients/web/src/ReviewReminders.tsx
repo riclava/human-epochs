@@ -3,7 +3,7 @@ import { HttpError, request } from './api'
 
 // Which user turned reminders on in this browser. Only that user's sign-in renews the device's subscription, so a
 // different person signing in on the same browser does not inherit notifications they never asked for.
-const ownerKey = 'human-epochs:push-user'
+const ownerKey = 'throughline:push-user'
 const readOwner = () => { try { return localStorage.getItem(ownerKey) } catch { return null } }
 const writeOwner = (userId: string | null) => {
   try {
@@ -99,8 +99,8 @@ export function ReviewReminders({ userId, onUnauthorized }: { userId: string; on
     <div className="settings-section-heading"><h2 id="account-reminders-title">复习提醒</h2>
       <p>复习到期时，在这台设备上发一条通知。每台设备分别开启。</p></div>
     <div className="reminder-state">
-      {state === 'unsupported' && <p>这个浏览器不支持通知。在 iPhone 或 iPad 上，先用 Safari 把 Human Epochs 添加到主屏幕，再从主屏幕打开后开启。</p>}
-      {state === 'denied' && <p>通知已被浏览器阻止。请在浏览器的网站设置里允许 Human Epochs 发送通知，再回到这里开启。</p>}
+      {state === 'unsupported' && <p>这个浏览器不支持通知。在 iPhone 或 iPad 上，先用 Safari 把 Throughline 添加到主屏幕，再从主屏幕打开后开启。</p>}
+      {state === 'denied' && <p>通知已被浏览器阻止。请在浏览器的网站设置里允许 Throughline 发送通知，再回到这里开启。</p>}
       {(state === 'off' || state === 'on' || state === 'busy') && <>
         <p role="status">{state === 'on' ? '这台设备会在复习到期时收到通知。' : state === 'off' ? '这台设备还没有开启复习提醒。' : '正在设置…'}</p>
         {state === 'on'

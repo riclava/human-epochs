@@ -39,7 +39,7 @@ export function LoginPage({ onSuccess, notice }: { onSuccess: () => void; notice
 
   return (
     <main id="main" className="login-page">
-      <title>{modeTitles[mode] + ' · Human Epochs'}</title>
+      <title>{modeTitles[mode] + ' · Throughline'}</title>
       <section className="login-form-panel" aria-labelledby="login-title">
         {mode === 'sign-up' ? <SignUpForm onSuccess={onSuccess} onSignIn={backToSignIn} />
           : mode === 'forgot' ? <ForgotPasswordForm onSignIn={backToSignIn} />
@@ -53,7 +53,7 @@ export function LoginPage({ onSuccess, notice }: { onSuccess: () => void; notice
           <details className="dev-accounts">
             <summary>开发体验账号</summary>
             <p>邮箱 <code>alice@example.test</code> 或 <code>bob@example.test</code></p>
-            <p>密码 <code>HumanEpochs-demo-1!</code></p>
+            <p>密码 <code>Throughline-demo-1!</code></p>
           </details>
         )}
       </section>

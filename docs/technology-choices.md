@@ -1,4 +1,4 @@
-# Human Epochs 首版技术选型
+# Throughline 首版技术选型
 
 首版使用 TypeScript、Node.js LTS、Fastify、React、PostgreSQL 和 Zod。服务端采用模块化单体。各端通过同一应用服务接续学习对话、材料、练习和复习。目标模块与交付顺序见[架构设计](architecture.md)。
 

@@ -44,7 +44,7 @@ test('分享来的网页带入新对话，附加原文时也能读取网页，�
   const admin = await playwright.request.newContext({ baseURL })
   const { rows: [previous] } = await user.pool.query('SELECT revision, settings, connection FROM agent_settings')
   try {
-    expect((await admin.post('/api/login', { data: { email: 'alice@example.test', password: 'HumanEpochs-demo-1!' } })).ok()).toBe(true)
+    expect((await admin.post('/api/login', { data: { email: 'alice@example.test', password: 'Throughline-demo-1!' } })).ok()).toBe(true)
     const { revision, settings } = agentSettingsViewSchema.parse(await (await admin.get('/api/agent-settings')).json())
     expect((await admin.put('/api/agent-settings', { data: { expectedRevision: revision, settings, connection: {
       baseUrl: testModelBaseUrl, modelId: 'test-web-pages', apiKey: 'fixture-key' } } })).ok()).toBe(true)
@@ -54,7 +54,7 @@ test('分享来的网页带入新对话，附加原文时也能读取网页，�
     expect(manifest.share_target).toMatchObject({ action: '/', method: 'GET', params: { url: 'share-url' } })
     await page.goto('/?' + new URLSearchParams({ 'share-title': '离心机使用规程', 'share-url': `${testWebPageOrigin}/rules` }))
     await page.getByLabel('邮箱', { exact: true }).fill(user.email)
-    await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+    await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
     await page.getByRole('button', { name: '进入对话' }).click()
     await expect(page.getByRole('heading', { name: '带入对话', level: 1 })).toBeVisible()
     expect(new URL(page.url()).search).toBe('')

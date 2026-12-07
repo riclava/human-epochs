@@ -34,12 +34,12 @@ async function consumeToken(db: PoolClient, token: string, purpose: Purpose) {
 }
 
 const verifyMail = (baseUrl: string, token: string) => [
-  "你好！", "", "请打开下面的链接，确认这是你在 Human Epochs 使用的邮箱：", `${baseUrl}/#/verify-email?token=${token}`, "",
-  "链接 24 小时内有效。如果你没有注册 Human Epochs，可以忽略这封邮件。",
+  "你好！", "", "请打开下面的链接，确认这是你在 Throughline 使用的邮箱：", `${baseUrl}/#/verify-email?token=${token}`, "",
+  "链接 24 小时内有效。如果你没有注册 Throughline，可以忽略这封邮件。",
 ].join("\n");
 
 const resetMail = (baseUrl: string, token: string) => [
-  "你好！", "", "我们收到了重置 Human Epochs 密码的请求。请打开下面的链接设置新密码：", `${baseUrl}/#/reset-password?token=${token}`, "",
+  "你好！", "", "我们收到了重置 Throughline 密码的请求。请打开下面的链接设置新密码：", `${baseUrl}/#/reset-password?token=${token}`, "",
   "链接 1 小时内有效，只能使用一次。如果不是你本人操作，可以忽略这封邮件，你的密码不会改变。",
 ].join("\n");
 
@@ -60,7 +60,7 @@ export function createAccountRecovery(pool: Pool, mail: MailSettings | null, log
       if (!user) return "unavailable" as const;
       if (user.verified) return "verified" as const;
       const token = await issueToken(pool, userId, user.email, "verify_email");
-      return await send(user.email, "确认你的 Human Epochs 邮箱", verifyMail(mail.baseUrl, token)) ? "sent" as const : "failed" as const;
+      return await send(user.email, "确认你的 Throughline 邮箱", verifyMail(mail.baseUrl, token)) ? "sent" as const : "failed" as const;
     },
 
     async verifyEmail(token: string) {
@@ -78,7 +78,7 @@ export function createAccountRecovery(pool: Pool, mail: MailSettings | null, log
       const { rows: [user] } = await pool.query<{ id: string }>("SELECT id FROM users WHERE email = $1", [email]);
       if (!user) return;
       const token = await issueToken(pool, user.id, email, "reset_password");
-      await send(email, "重置你的 Human Epochs 密码", resetMail(mail.baseUrl, token));
+      await send(email, "重置你的 Throughline 密码", resetMail(mail.baseUrl, token));
     },
 
     // Setting a new password signs out every device and signs this one in. Opening the link also proves the address.

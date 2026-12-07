@@ -1,17 +1,19 @@
 # Runs the app and PostgreSQL together: docker compose -f compose.production.yaml --env-file .env.production up -d --build
 # .env.production must set POSTGRES_PASSWORD, MODEL_CREDENTIAL_ENCRYPTION_KEY and AGENT_SETTINGS_ADMIN_EMAILS.
+name: throughline-production
+
 services:
   db:
     image: postgres:17
     restart: unless-stopped
     environment:
-      POSTGRES_USER: human_epochs
+      POSTGRES_USER: throughline
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      POSTGRES_DB: human_epochs
+      POSTGRES_DB: throughline
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U human_epochs -d human_epochs"]
+      test: ["CMD-SHELL", "pg_isready -U throughline -d throughline"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -23,7 +25,7 @@ services:
         condition: service_healthy
     env_file: .env.production
     environment:
-      DATABASE_URL: postgresql://human_epochs:${POSTGRES_PASSWORD}@db:5432/human_epochs
+      DATABASE_URL: postgresql://throughline:${POSTGRES_PASSWORD}@db:5432/throughline
     ports:
       - "127.0.0.1:3001:3001"
 volumes:

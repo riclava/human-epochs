@@ -11,7 +11,7 @@ export function useTestDatabase() {
   const databaseUrl = process.env.DATABASE_URL
   if (!databaseUrl) throw new Error('Set DATABASE_URL before running database tests')
   const admin = new Pool({ connectionString: databaseUrl })
-  const databaseName = 'human_epochs_test_' + randomUUID().replaceAll('-', '')
+  const databaseName = 'throughline_test_' + randomUUID().replaceAll('-', '')
   const testUrl = new URL(databaseUrl)
   testUrl.pathname = '/' + databaseName
   const pool = new Pool({ connectionString: testUrl.toString() })
@@ -34,7 +34,7 @@ export function useTestDatabase() {
 }
 
 export async function login(server: ReturnType<typeof createApp>, email: string) {
-  const response = await server.inject({ method: 'POST', url: '/api/login', payload: { email, password: 'HumanEpochs-demo-1!' } })
+  const response = await server.inject({ method: 'POST', url: '/api/login', payload: { email, password: 'Throughline-demo-1!' } })
   assert.equal(response.statusCode, 200)
   return String(response.headers['set-cookie']).split(';')[0]!
 }

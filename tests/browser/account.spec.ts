@@ -60,7 +60,7 @@ test('注册新账号后可以改名字、改密码，删除账号后回到登�
   await confirm.getByLabel('密码').fill('reading-every-day-2')
   await confirm.getByRole('button', { name: '永久删除账号' }).click()
   await expect(page.getByRole('heading', { level: 1, name: '登录' })).toBeVisible()
-  await expect(page.getByText('账号已删除。感谢你使用 Human Epochs。')).toBeVisible()
+  await expect(page.getByText('账号已删除。感谢你使用 Throughline。')).toBeVisible()
 
   await page.getByLabel('邮箱', { exact: true }).fill(email)
   await page.getByLabel('密码', { exact: true }).fill('reading-every-day-2')

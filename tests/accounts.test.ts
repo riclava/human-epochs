@@ -110,7 +110,7 @@ test('an account can be renamed, change its password, and be deleted with everyt
   assert.equal((await command(phone, { operation: 'delete', password })).statusCode, 403, 'the old password cannot delete the account')
   const deleted = await command(phone, { operation: 'delete', password: 'another-password-1' })
   assert.equal(deleted.statusCode, 204, deleted.payload)
-  assert.match(String(deleted.headers['set-cookie']), /he_session=;/)
+  assert.match(String(deleted.headers['set-cookie']), /throughline_session=;/)
   assert.deepEqual(await owned(), {}, 'nothing the account owned remains')
   assert.equal((await pool.query('SELECT 1 FROM users WHERE id = $1', [userId])).rowCount, 0)
   assert.equal(await signedIn(phone), false)

@@ -18,7 +18,7 @@ const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
   },
 })
 
-const password = 'HumanEpochs-demo-1!'
+const password = 'Throughline-demo-1!'
 const fenced = (kind: string, value: object) => '好的。\n\n```' + kind + '\n' + JSON.stringify(value) + '\n```'
 const log = (page: Page) => page.getByRole('log', { name: '对话记录' })
 

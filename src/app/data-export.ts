@@ -4,7 +4,7 @@ import { inTransaction } from "../storage/transaction.js";
 
 // Everything the user wrote or kept, in one readable file. Internal bookkeeping (sessions, receipts, background jobs,
 // summaries and password hashes) stays out; it can be rebuilt and means nothing outside the service.
-export const exportFormat = { name: "human-epochs-export", version: 1 } as const;
+export const exportFormat = { name: "throughline-export", version: 1 } as const;
 
 type Turn = {
   conversationId: string; requestId: string; kind: "user" | "review_question"; status: string; messageText: string | null;

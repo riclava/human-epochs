@@ -16,7 +16,7 @@ const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
 async function signIn(page: Page, email: string) {
   await page.goto('/')
   await page.getByLabel('邮箱', { exact: true }).fill(email)
-  await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+  await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
   await page.getByRole('button', { name: '进入对话' }).click()
 }
 

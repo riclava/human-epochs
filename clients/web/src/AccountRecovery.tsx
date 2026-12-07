@@ -96,7 +96,7 @@ function RecoveryMessage({ title, children, action, onDone }: { title: string; c
 
 export function RecoveryPage({ route, onDone }: { route: RecoveryRoute; onDone: () => void }) {
   return <main id="main" className="page recovery-page">
-    <title>{(route.kind === 'reset-password' ? '设置新密码' : '确认邮箱') + ' · Human Epochs'}</title>
+    <title>{(route.kind === 'reset-password' ? '设置新密码' : '确认邮箱') + ' · Throughline'}</title>
     <section className="login-form-panel" aria-labelledby="recovery-title">
       {route.kind === 'reset-password' ? <ResetPassword token={route.token} onDone={onDone} /> : <VerifyEmail token={route.token} onDone={onDone} />}
     </section>

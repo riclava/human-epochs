@@ -14,7 +14,7 @@ import { testWebPageOrigin } from './web-page.js'
 export default async function prepareDatabase() {
   if (!process.env.DATABASE_URL) process.loadEnvFile('.env')
   const admin = new Pool({ connectionString: process.env.DATABASE_URL })
-  const name = 'human_epochs_e2e_' + randomUUID().replaceAll('-', '')
+  const name = 'throughline_e2e_' + randomUUID().replaceAll('-', '')
   const url = new URL(process.env.DATABASE_URL!)
   url.pathname = '/' + name
   try { await admin.query('CREATE DATABASE ' + name) }
@@ -59,7 +59,7 @@ export default async function prepareDatabase() {
         once(lines, 'line', { signal: AbortSignal.timeout(15000) }),
         once(server, 'exit').then(([code]) => { throw new Error('Test API exited before listening: ' + code) }),
       ])
-      if (!String(line).startsWith('Human Epochs is listening at ')) throw new Error('Test API did not announce readiness')
+      if (!String(line).startsWith('Throughline is listening at ')) throw new Error('Test API did not announce readiness')
     } finally { lines.close() }
     return cleanup
   } catch (error) {

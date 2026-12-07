@@ -78,7 +78,7 @@ function StartConversationButton({ iconOnly, onClick }: { iconOnly?: boolean; on
 }
 
 function WorkspaceHome({ home, brand, onNavigate }: Pick<SidebarProps, 'home' | 'brand' | 'onNavigate'>) {
-  return <a className="sidebar-home" href={home.href} onClick={onNavigate} aria-label={'Human Epochs ' + home.title}>{brand}</a>
+  return <a className="sidebar-home" href={home.href} onClick={onNavigate} aria-label={'Throughline ' + home.title}>{brand}</a>
 }
 
 function SearchButton({ onSearch }: Pick<SidebarProps, 'onSearch'>) {

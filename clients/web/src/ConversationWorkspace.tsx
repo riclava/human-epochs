@@ -12,7 +12,7 @@ import { useConversationList } from './useConversationList'
 import { conversationHref, useWorkspacePages } from './workspace-pages'
 import { MobileWorkspaceControls, MobileWorkspaceDrawer, MobileWorkspaceHeader, useNarrowWorkspace, WorkspaceSidebar } from './WorkspaceSidebar'
 
-const sidebarKey = 'human-epochs:sidebar'
+const sidebarKey = 'throughline:sidebar'
 
 // Whether this device keeps the sidebar folded into a rail, remembered across visits like Codex does.
 function useCollapsedSidebar() {
@@ -141,7 +141,7 @@ export function ConversationWorkspace({ user, onUnauthorized, onAccountChanged, 
 
   return (
     <div className={collapsed ? 'workspace has-rail' : 'workspace'}>
-      <title>{title + ' · Human Epochs'}</title>
+      <title>{title + ' · Throughline'}</title>
       {narrow ? <>
         {!conversationHeader && <MobileWorkspaceHeader {...sidebarProps} />}
         <MobileWorkspaceDrawer {...sidebarProps} />

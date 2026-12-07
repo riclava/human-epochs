@@ -14,7 +14,7 @@ type SessionState =
 
 type SessionCheck = 'required' | 'background'
 
-const authenticationChannel = 'human-epochs-authentication'
+const authenticationChannel = 'throughline-authentication'
 const sessionTitles = {
   checking: '确认登录状态',
   anonymous: '登录',
@@ -30,7 +30,7 @@ function focusMain() {
 }
 
 function Brand() {
-  return <span className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Human Epochs</span>
+  return <span className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Throughline</span>
 }
 
 export function App() {
@@ -138,7 +138,7 @@ export function App() {
 
   return (
     <>
-      {!recovery && session.state !== 'authenticated' && session.state !== 'anonymous' && <title>{sessionTitles[session.state] + ' · Human Epochs'}</title>}
+      {!recovery && session.state !== 'authenticated' && session.state !== 'anonymous' && <title>{sessionTitles[session.state] + ' · Throughline'}</title>}
       <a className="skip-link" href="#main" onClick={event => {
         event.preventDefault()
         focusMain()
@@ -182,7 +182,7 @@ export function App() {
             wasAuthenticated.current = false
             authenticationEvents.current?.postMessage('changed')
             window.history.replaceState(null, '', window.location.pathname + window.location.search)
-            setSession({ state: 'anonymous', notice: '账号已删除。感谢你使用 Human Epochs。' })
+            setSession({ state: 'anonymous', notice: '账号已删除。感谢你使用 Throughline。' })
           }}
           onSignOut={signOut}
           brand={<Brand />}

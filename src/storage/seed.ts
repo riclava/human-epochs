@@ -7,7 +7,7 @@ export async function seed(pool: Pool): Promise<void> {
   const accounts = await Promise.all(["Alice", "Bob"].map(async (displayName) => ({
     displayName,
     email: `${displayName.toLowerCase()}@example.test`,
-    passwordHash: await hashPassword("HumanEpochs-demo-1!"),
+    passwordHash: await hashPassword("Throughline-demo-1!"),
   })));
   const client = await pool.connect();
   try {

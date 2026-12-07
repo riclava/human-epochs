@@ -40,7 +40,7 @@ try {
   if (config.MIGRATE_ON_START) await migrate(pool);
   await verifyDatabaseSchema(pool);
   const address = await app.listen({ port: config.PORT, host: config.HOST });
-  console.log(`Human Epochs is listening at ${address}`);
+  console.log(`Throughline is listening at ${address}`);
 } catch (error) {
   await app.close();
   throw error;

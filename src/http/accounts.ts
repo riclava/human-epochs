@@ -7,7 +7,7 @@ import { createRateLimit } from "../app/rate-limit.js";
 import { accountCommandSchema, registrationSchema } from "../contracts/session.js";
 import type { Pool } from "pg";
 
-export const sessionCookie = "he_session";
+export const sessionCookie = "throughline_session";
 
 export interface RegistrationPolicy {
   open: boolean;
@@ -46,7 +46,7 @@ export function registerAccountCommands(api: FastifyInstance, pool: Pool) {
     if (!data) return reply.code(404).send({ message: "找不到这个账号。" });
     const day = data.exportedAt.slice(0, 10);
     return reply.header("Content-Type", "application/json; charset=utf-8")
-      .header("Content-Disposition", `attachment; filename="human-epochs-${day}.json"`)
+      .header("Content-Disposition", `attachment; filename="throughline-${day}.json"`)
       .send(JSON.stringify(data, null, 2));
   });
   api.post("/account/commands", async (request, reply) => {

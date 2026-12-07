@@ -17,7 +17,7 @@ const test = base.extend<{ user: { id: string; email: string; pool: Pool } }>({
   },
 })
 
-const password = 'HumanEpochs-demo-1!'
+const password = 'Throughline-demo-1!'
 const log = (page: Page) => page.getByRole('log', { name: '对话记录' })
 
 async function signIn(page: Page, email: string) {
@@ -148,7 +148,7 @@ test('对话可以归入学习目标，Agent 提议的进展可以保存，目�
     await addGoal.getByRole('button', { name: '添加目标' }).click()
     await expect(page.getByText('还没有对话归入这个目标。')).toBeVisible()
 
-    await page.getByRole('link', { name: 'Human Epochs 对话' }).click()
+    await page.getByRole('link', { name: 'Throughline 对话' }).click()
     await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
     await page.getByRole('textbox', { name: '对话消息' }).fill('冷锋过境时气温怎么变？')
     await page.getByRole('button', { name: '发送消息' }).click()

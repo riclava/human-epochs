@@ -25,7 +25,7 @@ async function say(page: Page, text: string) {
 test('搜索对话后打开匹配的那一轮，并能从账号设置下载自己的数据', async ({ page, user }) => {
   await page.goto('/')
   await page.getByLabel('邮箱', { exact: true }).fill(user.email)
-  await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+  await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
   await page.getByRole('button', { name: '进入对话' }).click()
   await page.waitForURL(/#\/c\/[0-9a-f-]{36}$/u)
   await say(page, '我想了解冷锋过境')
@@ -61,7 +61,7 @@ test('搜索对话后打开匹配的那一轮，并能从账号设置下载自�
   const downloading = page.waitForEvent('download')
   await page.getByRole('link', { name: '下载我的数据' }).click()
   const download = await downloading
-  expect(download.suggestedFilename()).toMatch(/^human-epochs-\d{4}-\d{2}-\d{2}\.json$/u)
+  expect(download.suggestedFilename()).toMatch(/^throughline-\d{4}-\d{2}-\d{2}\.json$/u)
   const data = JSON.parse(await readFile((await download.path())!, 'utf8'))
   expect(data.account.email).toBe(user.email)
   expect(data.conversations[0].turns[0].message).toBe('我想了解冷锋过境')
@@ -70,7 +70,7 @@ test('搜索对话后打开匹配的那一轮，并能从账号设置下载自�
 test('资料库在窄屏用分类选择器，切换分类时保留搜索词', async ({ page, user }) => {
   await page.goto('/#/library')
   await page.getByLabel('邮箱', { exact: true }).fill(user.email)
-  await page.getByLabel('密码', { exact: true }).fill('HumanEpochs-demo-1!')
+  await page.getByLabel('密码', { exact: true }).fill('Throughline-demo-1!')
   await page.getByRole('button', { name: '进入对话' }).click()
 
   const categories = page.getByRole('navigation', { name: '资料类型' })

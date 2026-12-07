@@ -87,7 +87,7 @@ function open(url: URL, trusted: boolean, signal: AbortSignal) {
     const request = send(url, {
       method: "GET", signal, ...(trusted ? {} : { lookup: guardedLookup }),
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; HumanEpochs/1.0; reads one page for its user)",
+        "User-Agent": "Mozilla/5.0 (compatible; Throughline/1.0; reads one page for its user)",
         Accept: "text/html,application/xhtml+xml,text/plain;q=0.9", "Accept-Encoding": "gzip, deflate, br",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
       },

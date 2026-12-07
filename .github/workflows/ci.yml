@@ -11,16 +11,16 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: human_epochs
-          POSTGRES_PASSWORD: human_epochs_ci
-          POSTGRES_DB: human_epochs
+          POSTGRES_USER: throughline
+          POSTGRES_PASSWORD: throughline_ci
+          POSTGRES_DB: throughline
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U human_epochs -d human_epochs"
+          --health-cmd "pg_isready -U throughline -d throughline"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       # Tests create and drop their own databases, so the role owns the server.
-      DATABASE_URL: postgresql://human_epochs:human_epochs_ci@127.0.0.1:5432/human_epochs
+      DATABASE_URL: postgresql://throughline:throughline_ci@127.0.0.1:5432/throughline
       NODE_ENV: test
     steps:
       - uses: actions/checkout@v4

@@ -42,7 +42,7 @@ export function recoveryRoute(hash: string): RecoveryRoute | null {
   return { kind: match[1] as RecoveryRoute['kind'], token: new URLSearchParams(match[2]).get('token') ?? '' }
 }
 
-// What another app shared to Human Epochs. The manifest's share target opens "/?share-title=…&share-text=…&share-url=…",
+// What another app shared to Throughline. The manifest's share target opens "/?share-title=…&share-text=…&share-url=…",
 // which the app moves into "#/share?…" so the hash router can show it, including after signing in.
 export type SharedContent = { title: string; text: string; url: string }
 const shareFields = { title: 'share-title', text: 'share-text', url: 'share-url' } as const

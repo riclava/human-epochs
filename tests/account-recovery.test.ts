@@ -34,7 +34,7 @@ test('a new account gets a verification link that works once', async t => {
   const cookie = cookieOf(created)
   const session = async () => (await app.inject({ url: '/api/session', headers: { cookie } })).json().user
   assert.equal((await session()).emailVerified, false)
-  assert.deepEqual([outbox.length, outbox[0]!.to, outbox[0]!.subject], [1, email, '确认你的 Human Epochs 邮箱'])
+  assert.deepEqual([outbox.length, outbox[0]!.to, outbox[0]!.subject], [1, email, '确认你的 Throughline 邮箱'])
 
   const resent = await app.inject({ method: 'POST', url: '/api/email-verification', headers: { cookie } })
   assert.equal(resent.statusCode, 202)
@@ -97,7 +97,7 @@ test('without mail the features are off, and a failed send does not block sign-u
   t.after(() => plain.close())
   assert.deepEqual((await plain.inject({ url: '/api/registration' })).json(), { open: true, passwordReset: false })
   assert.equal((await plain.inject({ method: 'POST', url: '/api/password-reset', payload: { email: 'alice@example.test' } })).statusCode, 503)
-  const alice = await plain.inject({ method: 'POST', url: '/api/login', payload: { email: 'alice@example.test', password: 'HumanEpochs-demo-1!' } })
+  const alice = await plain.inject({ method: 'POST', url: '/api/login', payload: { email: 'alice@example.test', password: 'Throughline-demo-1!' } })
   assert.equal(alice.json().user.emailVerified, null, 'without mail there is nothing to verify')
 
   const { app } = appWithMail(true)
@@ -112,12 +112,12 @@ test('without mail the features are off, and a failed send does not block sign-u
 test('the HTTP mail sender posts one message and fails on an error answer; production refuses unsafe mail settings', async () => {
   const calls: { url: string; init: RequestInit }[] = []
   const reply = { ok: true }
-  const send = createMailSender({ provider: 'resend', apiKey: 'key', from: 'Human Epochs <noreply@learn.example>', apiUrl: 'https://mail.example/emails' },
+  const send = createMailSender({ provider: 'resend', apiKey: 'key', from: 'Throughline <noreply@learn.example>', apiUrl: 'https://mail.example/emails' },
     async (url, init) => { calls.push({ url: String(url), init: init! }); return reply as Response })!
   await send({ to: 'a@example.test', subject: '主题', text: '正文' })
   assert.equal(calls[0]!.url, 'https://mail.example/emails')
   assert.equal((calls[0]!.init.headers as Record<string, string>).Authorization, 'Bearer key')
-  assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), { from: 'Human Epochs <noreply@learn.example>', to: ['a@example.test'], subject: '主题', text: '正文' })
+  assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), { from: 'Throughline <noreply@learn.example>', to: ['a@example.test'], subject: '主题', text: '正文' })
   reply.ok = false
   await assert.rejects(send({ to: 'a@example.test', subject: '主题', text: '正文' }))
 

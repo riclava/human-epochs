@@ -26,19 +26,19 @@ test('failed sign-ins are limited per account and per address, and successful on
   t.after(() => server.close())
   const signIn = (email: string, password: string, address: string) => server.inject({ method: 'POST', url: '/api/login',
     headers: { 'x-forwarded-for': address }, payload: { email, password } })
-  for (let index = 0; index < 12; index++) assert.equal((await signIn('alice@example.test', 'HumanEpochs-demo-1!', '198.51.100.1')).statusCode, 200)
+  for (let index = 0; index < 12; index++) assert.equal((await signIn('alice@example.test', 'Throughline-demo-1!', '198.51.100.1')).statusCode, 200)
 
   const guesses = []
   for (let index = 0; index < 11; index++) guesses.push((await signIn('alice@example.test', 'wrong-' + index, '198.51.100.' + (index + 2))).statusCode)
   assert.deepEqual(guesses, [...Array(10).fill(401), 429], 'ten wrong passwords lock the account for a while, from any address')
-  assert.equal((await signIn('alice@example.test', 'HumanEpochs-demo-1!', '198.51.100.50')).statusCode, 429)
-  assert.equal((await signIn('bob@example.test', 'HumanEpochs-demo-1!', '198.51.100.50')).statusCode, 200, 'other accounts are unaffected')
+  assert.equal((await signIn('alice@example.test', 'Throughline-demo-1!', '198.51.100.50')).statusCode, 429)
+  assert.equal((await signIn('bob@example.test', 'Throughline-demo-1!', '198.51.100.50')).statusCode, 200, 'other accounts are unaffected')
 
   const sprayed = []
   for (let index = 0; index < 31; index++) sprayed.push((await signIn(`nobody${index}@example.test`, 'guess', '203.0.113.7')).statusCode)
   assert.deepEqual(sprayed.slice(-2), [401, 429], 'one address may fail thirty times')
-  assert.equal((await signIn('bob@example.test', 'HumanEpochs-demo-1!', '203.0.113.7')).statusCode, 429)
-  assert.equal((await signIn('bob@example.test', 'HumanEpochs-demo-1!', '203.0.113.8')).statusCode, 200, 'the forwarded address is trusted')
+  assert.equal((await signIn('bob@example.test', 'Throughline-demo-1!', '203.0.113.7')).statusCode, 429)
+  assert.equal((await signIn('bob@example.test', 'Throughline-demo-1!', '203.0.113.8')).statusCode, 200, 'the forwarded address is trusted')
 })
 
 test('responses carry security headers and the health checks report the database', async t => {

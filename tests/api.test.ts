@@ -27,7 +27,7 @@ const conversationId = randomUUID()
 const databaseUrl = process.env.DATABASE_URL
 if (!databaseUrl) throw new Error('Set DATABASE_URL before running database tests')
 const admin = new Pool({ connectionString: databaseUrl })
-const databaseName = 'human_epochs_test_' + randomUUID().replaceAll('-', '')
+const databaseName = 'throughline_test_' + randomUUID().replaceAll('-', '')
 const testUrl = new URL(databaseUrl)
 testUrl.pathname = '/' + databaseName
 const pool = new Pool({ connectionString: testUrl.toString() })
@@ -54,7 +54,7 @@ async function login(email = 'alice@example.test') {
   const response = await app.inject({
     method: 'POST',
     url: '/api/login',
-    payload: { email, password: 'HumanEpochs-demo-1!' },
+    payload: { email, password: 'Throughline-demo-1!' },
   })
   assert.equal(response.statusCode, 200)
   const header = response.headers['set-cookie']
@@ -385,7 +385,7 @@ test('login verifies credentials; logout and expiry revoke session access', asyn
   assert.equal(invalid.statusCode, 401)
   const signedIn = await app.inject({
     method: 'POST', url: '/api/login',
-    payload: { email, password: 'HumanEpochs-demo-1!' },
+    payload: { email, password: 'Throughline-demo-1!' },
   })
   assert.equal(signedIn.statusCode, 200)
   const identity = signedIn.json<{ user: User }>()
