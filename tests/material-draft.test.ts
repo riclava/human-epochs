@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { activeDiscussion, attachmentLabel, describeLabels, materialBudget, materialSelectionFor } from '../clients/web/src/material-draft.js'
 import type { ConversationTurn } from '../src/contracts/conversation.js'
 
-const turn = (requestId: string, status: ConversationTurn['status'], sources?: { id: string; label: string; text: string }[], preparePractice?: true): ConversationTurn => ({
+const turn = (requestId: string, status: ConversationTurn['status'], sources?: { id: string; label: string; text: string }[]): ConversationTurn => ({
   // Turns show each source's length and opening, as the conversation snapshot does.
   kind: 'user', requestId, status, messageText: requestId, replyBlocks: null,
-  ...(sources ? { materialContext: { discussionVersion: null, discussionId: requestId, preparePractice,
+  ...(sources ? { materialContext: { discussionVersion: null, discussionId: requestId,
     sources: sources.map(({ id, label, text }) => ({ id, label, length: text.length, preview: text, truncated: false, deleted: false })) } } : {}),
 })
 const notes = [{ id: 'a', label: '气象笔记', text: '九点二十度。' }, { id: 'b', label: '补充', text: '十点二十二度。' }]
@@ -17,9 +17,6 @@ test('the latest finished turn decides which discussion a new message continues'
     { requestId: 'm1', labels: ['气象笔记', '补充'], sourceCount: 2, textLength: 13, sourceIds: ['a', 'b'] })
   assert.equal(activeDiscussion([turn('m1', 'complete', notes), turn('t2', 'complete')]), null, 'a plain message ends the discussion')
   assert.equal(activeDiscussion([turn('m1', 'complete', notes), turn('t2', 'retryable')])?.requestId, 'm1', 'unfinished turns are skipped')
-  const sourceCheck = turn('p1', 'complete', notes, true)
-  assert.equal(activeDiscussion([turn('t1', 'complete'), sourceCheck]), null, 'a standalone source check preserves ordinary chat')
-  assert.equal(activeDiscussion([turn('m1', 'complete', notes), sourceCheck])?.requestId, 'm1', 'a source check preserves the previous material discussion')
   const question: ConversationTurn = { kind: 'review_question', requestId: 'q', status: 'complete', questionBlocks: [{ kind: 'text', id: '00000000-0000-4000-8000-000000000001', text: '?' }] }
   assert.equal(activeDiscussion([turn('m1', 'complete', notes), question]), null)
 })

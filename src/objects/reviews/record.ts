@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { LearningRecord, LearningTopic, ReviewResult } from "../../contracts/learning.js";
-import { reviewSourceAvailable, type SavedSource } from "./invitations.js";
+import { reviewProposalSourceAvailable, type SavedSource } from "./invitations.js";
+import { conversationReviewAvailable } from "./conversation-evidence.js";
 import type { ReviewOutcome, ReviewProposal } from "./proposal.js";
 
 // Stored in the same transaction as the feedback it judges, so a published answer always has its result.
@@ -41,6 +42,7 @@ export async function readLearningRecord(db: Pool | PoolClient, userId: string):
     WHERE r.user_id = $1 AND r.scheduled AND origin.status = 'complete' AND evidence.status = 'complete'
       AND NOT origin.reply_blocks @> '[{"kind":"unavailable"}]'
       AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)
+      AND ${conversationReviewAvailable}
     ORDER BY evidence.position
   `, [userId]);
   const { rows: attempts } = await db.query<{ invitationId: string; result: ReviewResult; note: string; answeredAt: Date }>(`
@@ -57,7 +59,7 @@ export async function readLearningRecord(db: Pool | PoolClient, userId: string):
   const topics = new Map<string, LearningTopic & { lastActivity: number }>();
   for (const invitation of invitations) {
     const latest = invitation.proposal;
-    if (!reviewSourceAvailable(invitation.discussionVersion, invitation.sources, latest.source)) continue;
+    if (!reviewProposalSourceAvailable(invitation.originRequestId, invitation.discussionVersion, invitation.sources, latest)) continue;
     const topic = topics.get(invitation.originRequestId) ?? {
       originRequestId: invitation.originRequestId, topic: latest.topic, sourceLabel: latest.source.label,
       conversationId: invitation.conversationId, conversationTitle: invitation.conversationTitle, goalId: invitation.goalId,

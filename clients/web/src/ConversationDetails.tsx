@@ -17,6 +17,7 @@ interface DetailsProps {
   goalTitle?: string
   onClose: () => void
   onAddMaterials?: () => void
+  onOpenPractice: (requestId: string, opener: HTMLElement) => void
   toggle: RefObject<HTMLButtonElement | null>
 }
 
@@ -42,7 +43,7 @@ export function ConversationDetails(props: DetailsProps) {
   </Aside>
 }
 
-function DetailsDialog({ id, open, toggle, onClose, onAddMaterials, snapshot, goalTitle }: DetailsProps) {
+function DetailsDialog({ id, open, toggle, onClose, onAddMaterials, onOpenPractice, snapshot, goalTitle }: DetailsProps) {
   const closeButton = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef(true)
   const headingId = id + '-heading'
@@ -60,7 +61,10 @@ function DetailsDialog({ id, open, toggle, onClose, onAddMaterials, snapshot, go
     finalFocus={() => returnFocus.current ? toggle.current : false}>
     <DialogHeading id={headingId} title="对话详情" closeRef={closeButton} onClose={() => dismiss(true)} />
     {open && <Box className="ui-dialog-body conversation-details-dialog-body">
-      <DetailsContent snapshot={snapshot} goalTitle={goalTitle} onSelect={() => dismiss(false)} onAddMaterials={onAddMaterials && (() => {
+      <DetailsContent snapshot={snapshot} goalTitle={goalTitle} onSelect={() => dismiss(false)} onOpenPractice={(requestId, opener) => {
+        dismiss(false)
+        onOpenPractice(requestId, opener)
+      }} onAddMaterials={onAddMaterials && (() => {
         dismiss(false)
         onAddMaterials()
       })} />
@@ -91,9 +95,9 @@ function summarizeTurns(turns: readonly ConversationTurn[]) {
   return { sources: Array.from(sources, ([id, source]) => ({ id, ...source })).reverse(), latestQuestion, followupRequestId }
 }
 
-type DetailsContentProps = Pick<DetailsProps, 'snapshot' | 'goalTitle' | 'onAddMaterials'> & { onSelect?: () => void }
+type DetailsContentProps = Pick<DetailsProps, 'snapshot' | 'goalTitle' | 'onAddMaterials' | 'onOpenPractice'> & { onSelect?: () => void }
 
-function DetailsContent({ snapshot, goalTitle, onSelect, onAddMaterials }: DetailsContentProps) {
+function DetailsContent({ snapshot, goalTitle, onSelect, onAddMaterials, onOpenPractice }: DetailsContentProps) {
   if (!snapshot) return null
   const { turns, conversationId, reviewInvitation } = snapshot
   const { sources, latestQuestion, followupRequestId } = summarizeTurns(turns)
@@ -118,7 +122,10 @@ function DetailsContent({ snapshot, goalTitle, onSelect, onAddMaterials }: Detai
     </Section>
     <Section className="conversation-details-section">
       <Heading level={3}>练习与复习</Heading>
-      {latestQuestion && <Link className="conversation-details-entry" href={conversationTurnHref(conversationId, latestQuestion.requestId)}
+      {latestQuestion?.practice ? <Button type="button" className="quiet conversation-details-entry" aria-haspopup="dialog"
+        onClick={event => onOpenPractice(latestQuestion.requestId, event.currentTarget)}>
+        {icons.book}<Inline title={conversationContentText(latestQuestion.questionBlocks) ?? undefined}>{needsAnswer ? '继续练习' : '查看上次练习'}</Inline>
+      </Button> : latestQuestion && <Link className="conversation-details-entry" href={conversationTurnHref(conversationId, latestQuestion.requestId)}
         onClick={event => navigate(event, latestQuestion.requestId)}>
         {icons.book}<Inline title={conversationContentText(latestQuestion.questionBlocks) ?? undefined}>{needsAnswer ? '继续作答' : '查看上次练习'}</Inline>
       </Link>}

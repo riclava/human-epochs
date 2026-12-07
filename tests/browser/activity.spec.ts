@@ -420,7 +420,7 @@ test('到期复习邀请出现在原对话，窄屏键盘可以接受并跨端�
   }
 })
 
-test('自带材料可在原对话练习，提示、草稿和安排的复习都可继续使用', async ({ page, phone, user, playwright, baseURL }) => {
+test('自带材料可在弹窗练习，另一台设备可以继续并安排复习', async ({ page, phone, user, playwright, baseURL }) => {
   const excerpt = { label: '校准笔记', text: '传感器预热五分钟后，才可以开始校准。' }
   const topic = '校准条件'
   const question = '什么时候可以开始校准？'
@@ -433,13 +433,12 @@ test('自带材料可在原对话练习，提示、草稿和安排的复习都�
     for await (const chunk of request) text += chunk
     const { messages } = JSON.parse(text)
     const input = JSON.parse(messages.at(-1).content)
-    const sourceId = (input.source ?? input.sources[0]).id
-    const reference = { sourceId, quote: excerpt.text }
-    const variantProposal = { topic, question: variant, answer: '不能，预热要满五分钟。', afterDays: 2, ...reference }
-    const result = input.discussionQuestion ? { ...variantProposal, question, answer: '预热五分钟以后。', hint }
-      : input.review ? { blocks: [{ kind: 'text', text: feedback, citations: [reference] }], reviewAnswered: true,
-        reviewOutcome: { result: 'partial', note: feedback }, review: variantProposal }
-        : { blocks: [{ kind: 'text', text: '原文说明了校准时间。', citations: [reference] }] }
+    const result = input.origin ? { topic, question, answer: '预热五分钟以后。', hint,
+      knowledgePoint: '校准前的预热条件', practice: { type: 'short_answer' } }
+      : input.referenceAnswer ? { feedback, result: 'partial', note: feedback,
+        variant: { topic, question: variant, answer: '不能，预热要满五分钟。', afterDays: 2 } }
+        : { blocks: [{ kind: 'text', text: '原文说明了校准时间。',
+          citations: [{ sourceId: input.sources[0].id, quote: excerpt.text }] }] }
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] }))
   })
@@ -465,32 +464,49 @@ test('自带材料可在原对话练习，提示、草稿和安排的复习都�
     await page.reload()
     await expect(log(page).getByRole('group', { name: '引文' })).toContainText(excerpt.text)
     await composer(page).fill(draft)
-    await log(page).getByRole('button', { name: '用这份材料练一题' }).press('Enter')
-    await expect(log(page).locator('.conversation-turn[aria-current="location"]')).toBeFocused()
-    await expect(log(page)).toContainText(question)
-    await expect(composer(page)).toHaveValue('')
+    const desktopPractice = page.getByRole('dialog', { name: '练习', exact: true })
+    const phonePractice = phone.getByRole('dialog', { name: '练习', exact: true })
+    await log(page).getByRole('button', { name: '练一题', exact: true }).press('Enter')
+    await expect(desktopPractice.getByRole('region', { name: '题目' })).toContainText(question)
+    await expect(desktopPractice.getByLabel('你的答案', { exact: true })).toHaveValue('')
+    await page.keyboard.press('Escape')
+    await expect(desktopPractice).toBeHidden()
+    await expect(composer(page)).toHaveValue(draft)
 
     await signIn(phone, user.email)
     await expect(log(phone)).toContainText(question)
-    await expect(log(phone)).not.toContainText(hint)
-    await log(phone).getByRole('button', { name: '查看提示' }).press('Enter')
-    const revealed = log(phone).getByText(hint, { exact: false })
-    await expect(revealed).toBeFocused()
+    const resumePhone = log(phone).getByRole('button', { name: '继续练习', exact: true })
+    await resumePhone.press('Enter')
+    await expect(phonePractice).not.toContainText(hint)
+    await phonePractice.getByRole('button', { name: '查看提示' }).press('Enter')
+    await expect(phonePractice).toContainText(hint)
     await page.reload()
-    await expect(log(page)).toContainText(hint)
+    await log(page).getByRole('button', { name: '继续练习', exact: true }).press('Enter')
+    await expect(desktopPractice).toContainText(hint)
     expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
-    await sendText(phone, '预热五分钟后。')
-    await expect(log(phone)).toContainText(feedback)
+    const answer = phonePractice.getByLabel('你的答案', { exact: true })
+    await answer.fill('预热五分钟后。')
+    await phone.keyboard.press('Escape')
+    await expect(phonePractice).toBeHidden()
+    await expect(resumePhone).toBeFocused()
+    await resumePhone.press('Enter')
+    await expect(answer).toHaveValue('预热五分钟后。')
+    await phonePractice.getByRole('button', { name: '提交答案', exact: true }).press('Enter')
+    await expect(phonePractice.getByRole('region', { name: '作答反馈' })).toContainText(feedback)
     await page.reload()
+    await expect(log(page)).toContainText(feedback)
     await expect(composer(page)).toHaveValue(draft)
-    await log(phone).getByRole('button', { name: '安排下次复习' }).press('Enter')
-    await expect(log(phone).getByText('已安排下次复习')).toBeVisible()
+    await phonePractice.getByRole('button', { name: '安排下次复习' }).press('Enter')
+    await expect(phonePractice.getByText('已安排下次复习')).toBeVisible()
+    await phonePractice.getByRole('button', { name: '关闭练习' }).press('Enter')
+    await expect(phonePractice).toBeHidden()
     await user.pool.query(`UPDATE review_invitations SET due_at = clock_timestamp() WHERE user_id = $1 AND question_request_id IS NULL`, [user.id])
 
     await phone.goto('/#/today')
     const today = phone.getByRole('region', { name: '复习到期' })
     await today.getByRole('button', { name: `开始复习：${topic}` }).press('Enter')
+    await expect(phonePractice).toBeHidden()
     const opened = log(phone).locator('.conversation-turn[aria-current="location"]')
     await expect(opened).toContainText(variant)
     await expect(opened).toBeFocused()
@@ -583,7 +599,8 @@ test('Markdown 在模型完成前显示，失败片段可重试，已发布回�
     await signIn(page, user.email)
     await expect(log(page).getByRole('heading', { level: 2, name: '先看月相 🌙' })).toBeVisible()
     const published: ConversationSnapshot = await snapshotOf(page)
-    expect(published.turns).toEqual([{ ...pending.turns[0], status: 'complete', replyBlocks: [{ id: expect.any(String), kind: 'text', text: answerStart + answerEnd }] }])
+    expect(published.turns).toEqual([{ ...pending.turns[0], status: 'complete', canStartPractice: true,
+      replyBlocks: [{ id: expect.any(String), kind: 'text', text: answerStart + answerEnd }] }])
 
     await composer(phone).fill('还能观察什么？')
     await send(phone).click()

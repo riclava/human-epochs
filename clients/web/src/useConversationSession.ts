@@ -81,7 +81,7 @@ export function useConversationSession(userId: string, conversationId: string, o
     }
   }, [refresh])
 
-  async function send(unsent: UnsentMessage, onReceived?: () => void) {
+  async function send(unsent: UnsentMessage) {
     const message: SendConversationCommand = { ...unsent, conversationId }
     if (stream.current || stopRequest.current || !view.canSend) return
     const { requestId } = message
@@ -97,7 +97,6 @@ export function useConversationSession(userId: string, conversationId: string, o
       if (acknowledged) return
       acknowledged = true
       clearDraft(requestId)
-      onReceived?.()
     }
     try {
       const response = await request('/conversation', {
@@ -174,7 +173,7 @@ export function useConversationSession(userId: string, conversationId: string, o
     }
   }
 
-  return { ...view, draft, saveDraft, send, stop, refresh,
+  return { ...view, draft, saveDraft, messageDraft, saveMessageDraft: saveMessage, send, stop, refresh,
     clearSendError: () => dispatch({ type: 'dismiss_send_error' }),
     memorySaved: (snapshot: PersonalMemorySnapshot) => { dispatch({ type: 'memory_saved', snapshot }); refresh() },
     acceptSnapshot: (snapshot: ConversationSnapshot) => { dispatch({ type: 'snapshot', snapshot }); refresh() },

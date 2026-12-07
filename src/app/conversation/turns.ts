@@ -4,7 +4,8 @@ import {
   conversationContentSchema, type ConversationContent, type ConversationMaterialContext, type ConversationMaterialSelection,
   type ConversationTurn, type ReviewQuestionTurn, type SendConversationCommand, type UserConversationTurn,
 } from "../../contracts/conversation.js";
-import { readPendingReviews, readReviewInvitations, scheduleReviewInvitation } from "../../objects/reviews/invitations.js";
+import { readPendingReviews, readReviewInvitations, scheduleReviewInvitation, type StoredReviewInvitation } from "../../objects/reviews/invitations.js";
+import { readChoiceAnswer } from "../../objects/reviews/practice-answer.js";
 import { recordReviewAttempt } from "../../objects/reviews/record.js";
 import { intervalForOutcome } from "../../objects/reviews/proposal.js";
 import type { TurnReply } from "../../runtime/run-turn.js";
@@ -15,7 +16,7 @@ import { enqueueExtraction } from "../../objects/memories/candidates.js";
 import { canStartConversationAt, isDeletedConversation, touchConversation } from "../../objects/conversations/conversations.js";
 import { enqueueSummary } from "./summaries.js";
 import { materialView, namedMaterial, resolveMaterialContext, type StoredMaterialContext } from "./materials.js";
-import { hasPracticeEvidence } from "./practice.js";
+import { hasPracticeReply } from "./practice.js";
 
 const maxAttempts = 3;
 const columns = `request_id AS "requestId", message_text AS "messageText",
@@ -23,13 +24,14 @@ const columns = `request_id AS "requestId", message_text AS "messageText",
   CASE WHEN status = 'pending' AND lease_until <= clock_timestamp()
        THEN CASE WHEN attempt < ${maxAttempts} THEN 'retryable' ELSE 'failed' END
        ELSE status END AS status, material_context AS "materialContext", explanation_source AS "explanationSource",
-       review_invitation_id AS "reviewInvitationId", kind`;
+       review_invitation_id AS "reviewInvitationId", practice_choice_text AS "savedPracticeChoiceText", kind`;
 const lease = "clock_timestamp() + interval '90 seconds'";
 
 type StoredUserTurn = Omit<UserConversationTurn, "materialContext" | "explanationSource"> & {
   reviewInvitationId: string | null;
   materialContext: StoredMaterialContext | null;
   explanationSource: UserConversationTurn["explanationSource"] | null;
+  savedPracticeChoiceText: string | null;
 };
 type StoredTurn = StoredUserTurn | (Omit<ReviewQuestionTurn, "reviewInvitationId"> & { reviewInvitationId: string | null });
 
@@ -52,8 +54,27 @@ function publicTurn(row: StoredTurn, reviewAvailable = true): ConversationTurn {
     replyBlocks: !reviewAvailable && replyBlocks ? unavailableBlocks(replyBlocks) : replyBlocks,
     ...(materialContext ? { materialContext: materialView(materialContext) } : {}),
     ...(explanationSource ? { explanationSource } : {}),
-    ...(!row.reviewInvitationId && materialContext && replyBlocks && hasPracticeEvidence(replyBlocks, materialContext)
-      ? { canStartPractice: true } : {}),
+    ...(!row.reviewInvitationId && status === "complete" && replyBlocks && hasPracticeReply(replyBlocks) ? { canStartPractice: true } : {}),
+    ...(row.savedPracticeChoiceText ? { practiceChoiceText: row.savedPracticeChoiceText } : {}),
+  };
+}
+
+function nextPractice(review: StoredReviewInvitation | undefined) {
+  return review?.manual && review.questionRequestId
+    ? { practiceNext: { originRequestId: review.originRequestId, previousQuestionRequestId: review.questionRequestId } }
+    : {};
+}
+
+function practiceAnswerTo(review: StoredReviewInvitation | undefined) {
+  return review?.manual && review.questionRequestId ? { practiceAnswerTo: review.questionRequestId } : {}
+}
+
+function practiceFeedbackActions(review?: StoredReviewInvitation, followup?: StoredReviewInvitation) {
+  return {
+    ...nextPractice(review),
+    ...(review?.manual && followup ? {
+      practiceFollowup: { reviewInvitationId: followup.reviewInvitationId, scheduled: followup.scheduled },
+    } : {}),
   };
 }
 
@@ -71,14 +92,16 @@ export async function readTurns(db: PoolClient, userId: string, conversationId: 
     const review = row.reviewInvitationId ? available.get(row.reviewInvitationId) : undefined;
     if (turn.kind === "review_question") {
       const hint = review?.proposal.hint;
-      if (hint && review.hintClaimed) return { ...turn, hint: { text: hint } };
-      return hint && result.rows.at(-1) === row ? { ...turn, hint: {} } : turn;
+      const latest = result.rows.at(-1) === row;
+      return {
+        ...turn, ...(latest ? nextPractice(review) : {}),
+        ...(review?.proposal.practice ? { practice: review.proposal.practice } : {}),
+        ...(hint && review.hintClaimed ? { hint: { text: hint } } : hint && latest ? { hint: {} } : {}),
+      };
     }
     const memoryIds = used.get(row.requestId);
-    const followup = review?.manual ? available.get(row.requestId) : undefined;
-    return { ...turn, ...(memoryIds ? { memoryIds } : {}), ...(followup ? {
-      practiceFollowup: { reviewInvitationId: followup.reviewInvitationId, scheduled: followup.scheduled },
-    } : {}) };
+    return { ...turn, ...practiceAnswerTo(review), ...(memoryIds ? { memoryIds } : {}),
+      ...(turn.status === "complete" ? practiceFeedbackActions(review, available.get(row.requestId)) : {}) };
   });
 }
 
@@ -111,13 +134,12 @@ export function receiveTurn(pool: Pool, userId: string, command: SendConversatio
     `, [...params, materialSelection ?? null])).rows[0];
 
     if (existing) {
-      if (existing.kind !== "user" || existing.conversationId !== conversationId || existing.messageText !== messageText
+      if (existing.kind !== "user" || existing.conversationId !== conversationId || (existing.savedPracticeChoiceText ?? existing.messageText) !== messageText
         || !existing.matches || (reviewInvitationId && reviewInvitationId !== existing.reviewInvitationId)) {
         return { kind: "conflict", message: "这条消息已保存，修改内容后请作为新消息发送。" };
       }
       if (existing.status !== "retryable") {
-        const available = !existing.reviewInvitationId || (await readReviewInvitations(db, userId, [existing.reviewInvitationId])).length > 0;
-        return { kind: "existing", turn: publicTurn(existing, available), attempt: existing.attempt };
+        return { kind: "existing", turn: await publicUserTurn(db, userId, existing), attempt: existing.attempt };
       }
       const retry = await db.query<Claim>(`
         UPDATE conversation_turns SET status = 'pending', lease_until = ${lease}, attempt = attempt + 1
@@ -142,7 +164,13 @@ export function receiveTurn(pool: Pool, userId: string, command: SendConversatio
     const selection = materialSelection ?? (reviewInvitationId ? undefined : namedMaterial(messageText));
     const materialContext = selection ? await resolveMaterialContext(db, userId, conversationId, requestId, selection) : null;
     if (selection && !materialContext) return { kind: "invalid_material" };
-    if (reviewInvitationId && !await canAnswerReview(db, userId, conversationId, reviewInvitationId)) return { kind: "invalid_review" };
+    const review = reviewInvitationId ? await reviewToAnswer(db, userId, conversationId, reviewInvitationId) : undefined;
+    if (reviewInvitationId && !review) return { kind: "invalid_review" };
+    const practice = review?.proposal.practice;
+    const choice = practice && "options" in practice ? readChoiceAnswer(practice, messageText) : undefined;
+    if (practice && "options" in practice && !choice) {
+      return { kind: "conflict", message: "请为这道练习题选择有效答案。" };
+    }
     if (open) {
       // Close the previous retry before advancing the conversation.
       await db.query(`
@@ -155,23 +183,30 @@ export function receiveTurn(pool: Pool, userId: string, command: SendConversatio
     const reviewScheduleTargets = pending.map(({ reviewInvitationId, scheduleRevision }) => ({ reviewInvitationId, scheduleRevision }));
     const inserted = await db.query<Claim>(`
       INSERT INTO conversation_turns (user_id, conversation_id, request_id, message_text, status, lease_until, material_selection, material_context,
-        review_invitation_id, received_at, time_zone, review_schedule_targets)
-      VALUES ($1, $7, $2, $3, 'pending', ${lease}, $4, $5, $6, $8, $9, $10)
+        review_invitation_id, received_at, time_zone, review_schedule_targets, practice_choice_text)
+      VALUES ($1, $7, $2, $3, 'pending', ${lease}, $4, $5, $6, $8, $9, $10, $11)
       RETURNING attempt, lease_until AS deadline
-    `, [...params, messageText, selection ?? null, materialContext, reviewInvitationId ?? null, conversationId,
-      receivedAt, timeZone, JSON.stringify(reviewScheduleTargets)]);
+    `, [...params, choice?.text ?? messageText, selection ?? null, materialContext, reviewInvitationId ?? null, conversationId,
+      receivedAt, timeZone, JSON.stringify(reviewScheduleTargets), choice ? messageText : null]);
     return { kind: "claimed", ...inserted.rows[0]!, materialContext: materialContext ?? undefined,
       reviewInvitationId, receivedAt, timeZone, reviewScheduleTargets };
   });
 }
 
 // A review answer belongs right after its question in the same conversation.
-async function canAnswerReview(db: PoolClient, userId: string, conversationId: string, reviewInvitationId: string) {
+async function reviewToAnswer(db: PoolClient, userId: string, conversationId: string, reviewInvitationId: string) {
   const { rows: [latest] } = await db.query<{ request_id: string }>(`
     SELECT request_id FROM conversation_turns WHERE user_id = $1 AND conversation_id = $2 ORDER BY position DESC LIMIT 1
   `, [userId, conversationId]);
   const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
-  return !!latest && review?.questionRequestId === latest.request_id;
+  return latest && review?.questionRequestId === latest.request_id ? review : undefined;
+}
+
+async function publicUserTurn(db: Pool | PoolClient, userId: string, row: StoredUserTurn) {
+  const reviews = row.reviewInvitationId ? await readReviewInvitations(db, userId, [row.reviewInvitationId, row.requestId]) : [];
+  const review = reviews.find(item => item.reviewInvitationId === row.reviewInvitationId);
+  return { ...publicTurn(row, !row.reviewInvitationId || !!review), ...practiceAnswerTo(review),
+    ...(row.status === "complete" ? practiceFeedbackActions(review, reviews.find(item => item.reviewInvitationId === row.requestId)) : {}) };
 }
 
 export interface TurnMemory {
@@ -187,8 +222,8 @@ async function currentTurn(db: Pool | PoolClient, userId: string, requestId: str
   `, [userId, requestId]);
   const row = result.rows[0];
   if (!row) return null;
-  const available = !row.reviewInvitationId || (await readReviewInvitations(db, userId, [row.reviewInvitationId])).length > 0;
-  return publicTurn(row, available);
+  return row.kind === "user" ? publicUserTurn(db, userId, row) : publicTurn(row,
+    !!row.reviewInvitationId && (await readReviewInvitations(db, userId, [row.reviewInvitationId])).length > 0);
 }
 
 export async function stopActiveTurn(pool: Pool, userId: string, requestId: string) {
@@ -198,7 +233,7 @@ export async function stopActiveTurn(pool: Pool, userId: string, requestId: stri
     RETURNING ${columns}, attempt
   `, [userId, requestId]);
   const row = stopped.rows[0];
-  if (row) return { turn: publicTurn(row), stoppedAttempt: row.attempt };
+  if (row) return { turn: row.kind === "user" ? await publicUserTurn(pool, userId, row) : publicTurn(row), stoppedAttempt: row.attempt };
   return { turn: await currentTurn(pool, userId, requestId) };
 }
 
@@ -233,7 +268,7 @@ export function publishTurn(
     if (invalidMemory || (reviewInvitationId && !review)) output = null;
     const replyBlocks = output && await blocksForPublication(db, userId, output);
     const params = [userId, requestId, attempt, replyBlocks ? JSON.stringify(replyBlocks) : null, output?.explanationSource ?? null,
-      !!(reviewInvitationId && !review), !!(review && output && !output.explanationSource)];
+      !!(reviewInvitationId && !review), !!(review && output && !output.explanationSource && !output.practiceFeedback)];
     const published = await db.query<StoredUserTurn>(`
       UPDATE conversation_turns SET reply_blocks = $4, explanation_source = $5, lease_until = NULL,
         review_invitation_id = CASE WHEN $7 THEN NULL ELSE review_invitation_id END,
@@ -261,11 +296,7 @@ export function publishTurn(
       if (proposal && discussion) {
         await scheduleReviewInvitation(db, userId, requestId, review?.originRequestId ?? requestId, discussion, proposal, publishedAt, !review?.manual);
       }
-      const turn = publicTurn(published.rows[0]);
-      if (turn.kind === "user" && review?.manual && proposal) {
-        const [followup] = await readReviewInvitations(db, userId, [requestId]);
-        if (followup) turn.practiceFollowup = { reviewInvitationId: followup.reviewInvitationId, scheduled: followup.scheduled };
-      }
+      const turn = await publicUserTurn(db, userId, published.rows[0]);
       return { turn, outcome: invalidMemory ? "memory_invalidated" : "written" } as const;
     }
 

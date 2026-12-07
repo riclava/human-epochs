@@ -83,8 +83,15 @@ export function conversationSessionView({ snapshot, loadError, deleted, exchange
   const busy = !!(exchange || pending || stopping)
   const canSend = !!snapshot && !loadError && !busy
   const stopId = stopping ?? (exchange ? streaming?.message.requestId : pending?.requestId)
+  const practiceQuestion = exchange?.message.reviewInvitationId && latest?.kind === 'review_question'
+    && exchange.message.reviewInvitationId === latest.reviewInvitationId && latest.practice ? latest : undefined
+  const submittedChoice = exchange && practiceQuestion?.practice && 'options' in practiceQuestion.practice
+    ? { options: practiceQuestion.practice.options, text: exchange.message.messageText } : undefined
+  const choiceLabel = submittedChoice?.text.split(',').map(position => submittedChoice.options[Number(position) - 1]).join('、')
   const optimistic: ConversationTurn | undefined = exchange && !turns.some(turn => turn.requestId === activeId)
-    ? { requestId: exchange.message.requestId, kind: 'user', messageText: exchange.message.messageText, status: 'pending', replyBlocks: null }
+    ? { requestId: exchange.message.requestId, kind: 'user', messageText: choiceLabel || exchange.message.messageText,
+        ...(submittedChoice ? { practiceChoiceText: submittedChoice.text } : {}),
+        practiceAnswerTo: practiceQuestion?.requestId, status: 'pending', replyBlocks: null }
     : undefined
   const items = (optimistic ? [...turns, optimistic] : turns).map(turn => {
     const receiving = turn.kind === 'user' && turn.requestId === activeId && turn.status !== 'stopped' && !turn.replyBlocks

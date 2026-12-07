@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ConversationSource } from "../../contracts/conversation.js";
+import type { ConversationSource, PracticeQuestion } from "../../contracts/conversation.js";
 
 const text = (max: number) => z.string().trim().min(1).max(max)
   .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value));
@@ -8,7 +8,15 @@ const proposalSchema = z.strictObject({
   sourceId: text(160), quote: text(1200), hint: text(300).optional(),
 });
 
-export type ReviewProposal = Omit<z.infer<typeof proposalSchema>, "sourceId"> & { source: ConversationSource };
+export type ReviewProposal = Omit<z.infer<typeof proposalSchema>, "sourceId"> & {
+  source: ConversationSource;
+  practice?: PracticeQuestion;
+  correctChoices?: number[];
+  knowledgePoint?: string;
+  previousQuestionRequestId?: string;
+  conversationEvidence?: string[];
+  practiceDedupe?: { question: string; knowledgePoint: string };
+};
 
 export const evidencePassageLimit = 3000;
 

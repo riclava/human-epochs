@@ -92,6 +92,7 @@ CREATE TABLE conversation_turns (
   conversation_id uuid NOT NULL,
   request_id uuid NOT NULL,
   message_text text,
+  practice_choice_text text,
   received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   time_zone text NOT NULL DEFAULT 'UTC',
   review_schedule_targets jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(review_schedule_targets) = 'array'),
@@ -112,6 +113,7 @@ CREATE TABLE conversation_turns (
   CHECK ((status = 'pending') = (lease_until IS NOT NULL)),
   CHECK ((status = 'complete') = (published_at IS NOT NULL)),
   CHECK ((material_selection IS NULL) = (material_context IS NULL)),
+  CHECK (practice_choice_text IS NULL OR (practice_choice_text ~ '^[1-6](,[1-6]){0,5}$' AND review_invitation_id IS NOT NULL)),
   CHECK (
     (kind = 'user' AND message_text IS NOT NULL AND question_blocks IS NULL
       AND ((status = 'complete') = (reply_blocks IS NOT NULL)))
@@ -169,7 +171,7 @@ CREATE TABLE review_invitations (
 );
 
 CREATE UNIQUE INDEX one_pending_review_per_topic ON review_invitations (user_id, origin_request_id)
-  WHERE question_request_id IS NULL AND NOT cancelled;
+  WHERE scheduled AND question_request_id IS NULL AND NOT cancelled;
 
 -- A change from a published reply runs once per block. Its previous schedule and reminder state support undo.
 CREATE TABLE review_reschedules (

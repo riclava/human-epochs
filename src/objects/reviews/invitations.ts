@@ -1,9 +1,11 @@
 import type { Pool, PoolClient } from "pg";
 import type { ConversationSource, ReviewInvitation } from "../../contracts/conversation.js";
 import { publishedDiscussions } from "../../courses/catalog.js";
+import { conversationReviewAvailable } from "./conversation-evidence.js";
+export { reviewConversationEvidenceAvailable } from "./conversation-evidence.js";
 import type { ReviewProposal } from "./proposal.js";
 
-interface StoredReviewInvitation {
+export interface StoredReviewInvitation {
   reviewInvitationId: string;
   originRequestId: string;
   proposal: ReviewProposal;
@@ -32,7 +34,8 @@ const reviewRows = `
   LEFT JOIN conversations conversation ON conversation.user_id = r.user_id AND conversation.id = origin.conversation_id
   WHERE r.user_id = $1 AND NOT r.cancelled AND origin.status = 'complete' AND evidence.status = 'complete'
     AND NOT origin.reply_blocks @> '[{"kind":"unavailable"}]'
-    AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)`;
+    AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)
+    AND ${conversationReviewAvailable}`;
 
 // A discussion's saved source. Course sources keep their text; a source the user attached keeps only a reference.
 export type SavedSource = { id: string; label: string; text?: string; deleted?: true };
@@ -56,8 +59,16 @@ export function reviewSourceAvailable(discussionVersion: string | null, sources:
   return reviewSourceValid(discussionVersion, evidence.id.startsWith("material:") ? { id: evidence.id, label: evidence.label } : evidence);
 }
 
+export function reviewProposalSourceAvailable(
+  originRequestId: string, discussionVersion: string | null, sources: SavedSource[] | undefined, proposal: ReviewProposal,
+) {
+  return proposal.conversationEvidence
+    ? proposal.source.id === `conversation:${originRequestId}` && proposal.conversationEvidence.includes(originRequestId)
+    : reviewSourceAvailable(discussionVersion, sources, proposal.source);
+}
+
 function sourceAvailable(review: StoredReviewInvitation) {
-  return reviewSourceAvailable(review.discussionVersion, review.sources, review.proposal.source);
+  return reviewProposalSourceAvailable(review.originRequestId, review.discussionVersion, review.sources, review.proposal);
 }
 
 export async function readReviewInvitations(db: Pool | PoolClient, userId: string, ids: string[]) {
@@ -83,18 +94,20 @@ export async function scheduleReviewInvitation(
   db: PoolClient, userId: string, evidenceId: string, originRequestId: string,
   discussion: { discussionVersion: string | null; sources: SavedSource[] }, proposal: ReviewProposal, now: Date, scheduled = true,
 ) {
-  if (!reviewSourceAvailable(discussion.discussionVersion, discussion.sources, proposal.source)) return;
+  if (!reviewProposalSourceAvailable(originRequestId, discussion.discussionVersion, discussion.sources, proposal)) return;
   const { rowCount: stopped } = await db.query(
     "SELECT 1 FROM review_topic_stops WHERE user_id = $1 AND origin_request_id = $2", [userId, originRequestId],
   );
   if (stopped) return;
-  const { rows: [pending] } = await db.query<{ id: string }>(`
-    SELECT id FROM review_invitations
-    WHERE user_id = $1 AND origin_request_id = $2 AND question_request_id IS NULL AND NOT cancelled
-  `, [userId, originRequestId]);
-  if (pending) {
-    if ((await readReviewInvitations(db, userId, [pending.id])).length) return;
-    await db.query('UPDATE review_invitations SET cancelled = true WHERE user_id = $1 AND id = $2', [userId, pending.id]);
+  if (scheduled) {
+    const { rows: [pending] } = await db.query<{ id: string }>(`
+      SELECT id FROM review_invitations
+      WHERE user_id = $1 AND origin_request_id = $2 AND scheduled AND question_request_id IS NULL AND NOT cancelled
+    `, [userId, originRequestId]);
+    if (pending) {
+      if ((await readReviewInvitations(db, userId, [pending.id])).length) return;
+      await db.query("UPDATE review_invitations SET cancelled = true WHERE user_id = $1 AND id = $2", [userId, pending.id]);
+    }
   }
   const dueAt = new Date(now.getTime() + proposal.afterDays * 86_400_000);
   await db.query(`
@@ -145,11 +158,18 @@ export async function stopReviewReminders(db: PoolClient, userId: string) {
 export async function scheduleFollowup(db: PoolClient, userId: string, reviewInvitationId: string) {
   const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
   if (!review || review.questionRequestId) return false;
+  const { rowCount: stopped } = await db.query(
+    "SELECT 1 FROM review_topic_stops WHERE user_id = $1 AND origin_request_id = $2", [userId, review.originRequestId],
+  );
+  if (stopped) return false;
+  if (review.scheduled) return true;
+  await db.query(`
+    UPDATE review_invitations SET cancelled = true
+    WHERE user_id = $1 AND origin_request_id = $2 AND scheduled AND question_request_id IS NULL AND NOT cancelled
+  `, [userId, review.originRequestId]);
   const updated = await db.query(`
     UPDATE review_invitations r SET scheduled = true
-    WHERE r.user_id = $1 AND r.id = $2 AND NOT r.cancelled AND NOT EXISTS (
-      SELECT 1 FROM review_topic_stops s WHERE s.user_id = r.user_id AND s.origin_request_id = r.origin_request_id
-    )
+    WHERE r.user_id = $1 AND r.id = $2 AND NOT r.cancelled
   `, [userId, reviewInvitationId]);
   return updated.rowCount === 1;
 }

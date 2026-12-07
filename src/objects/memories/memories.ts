@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { personalMemoryCommandSchema, type PersonalMemory, type PersonalMemoryCommand, type PersonalMemorySnapshot } from '../../contracts/personal-memory.js'
 import { retireReplies } from '../conversations/conversations.js'
 import type { ObjectDefinition } from '../definition.js'
+import { retireConversationReviews } from '../reviews/conversation-evidence.js'
 import { acceptCandidate, readCandidateState, rejectCandidate, setSuggestions } from './candidates.js'
 import { selectMemories } from './relevance.js'
 
@@ -43,7 +44,9 @@ async function invalidateMemory(db: PoolClient, userId: string, id: string) {
   `, [userId])
   const { rows } = await db.query<{ requestId: string }>(
     'SELECT request_id AS "requestId" FROM conversation_memory_sources WHERE user_id = $1 AND memory_id = $2', [userId, id])
-  await retireReplies(db, userId, rows.map(row => row.requestId))
+  const requestIds = rows.map(row => row.requestId)
+  await retireReplies(db, userId, requestIds)
+  await retireConversationReviews(db, userId, requestIds)
 }
 
 export async function readMemorySource(db: Pool | PoolClient, userId: string, requestId: string) {

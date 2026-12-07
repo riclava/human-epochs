@@ -1,12 +1,13 @@
 import type { Pool, PoolClient } from 'pg'
-import type { ConversationSource } from '../../contracts/conversation.js'
 import {
   activeLearningGoalLimit, learningGoalCommandSchema, learningGoalLimit, type IndependentReviewAnswer, type LearningGoal,
   type LearningGoalActivity, type LearningGoalCommand, type LearningGoalList,
 } from '../../contracts/learning-goal.js'
 import type { ObjectDefinition } from '../definition.js'
 import { readProposal } from '../proposals.js'
-import { reviewSourceAvailable, type SavedSource } from '../reviews/invitations.js'
+import { conversationReviewAvailable } from '../reviews/conversation-evidence.js'
+import { reviewProposalSourceAvailable, type SavedSource } from '../reviews/invitations.js'
+import type { ReviewProposal } from '../reviews/proposal.js'
 
 export type GoalRefusal = 'conflict' | 'missing' | 'limit' | 'invalid_proposal'
 
@@ -30,13 +31,13 @@ type ConversationRow = { goalId: string; id: string; title: string; updatedAt: D
 type ReviewRow = { goalId: string; topics: number; due: number; latestResult: LearningGoalActivity['latestResult'] }
 
 type IndependentAnswerRow = Omit<IndependentReviewAnswer, 'answeredAt' | 'sourceLabel'> & {
-  goalId: string; answeredAt: Date; source: ConversationSource; discussionVersion: string | null; sources?: SavedSource[]
+  goalId: string; answeredAt: Date; proposal: ReviewProposal; originRequestId: string; discussionVersion: string | null; sources?: SavedSource[]
 }
 
 async function readIndependentAnswers(db: Pool | PoolClient, userId: string) {
   const { rows } = await db.query<IndependentAnswerRow>(`
     SELECT c.goal_id AS "goalId", answer.conversation_id AS "conversationId", a.request_id AS "requestId",
-      a.note, a.answered_at AS "answeredAt", r.proposal->>'topic' AS topic, r.proposal->'source' AS source,
+      a.note, a.answered_at AS "answeredAt", r.proposal, r.origin_request_id AS "originRequestId",
       origin.material_context->>'discussionVersion' AS "discussionVersion", origin.material_context->'sources' AS sources
     FROM review_attempts a
     JOIN review_invitations r ON r.user_id = a.user_id AND r.id = a.review_invitation_id
@@ -48,12 +49,14 @@ async function readIndependentAnswers(db: Pool | PoolClient, userId: string) {
       AND origin.status = 'complete' AND evidence.status = 'complete' AND answer.status = 'complete' AND answer.kind = 'user'
       AND NOT origin.reply_blocks @> '[{"kind":"unavailable"}]' AND NOT answer.reply_blocks @> '[{"kind":"unavailable"}]'
       AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)
+      AND ${conversationReviewAvailable}
     ORDER BY a.answered_at DESC, answer.position DESC
   `, [userId])
   const latest = new Map<string, IndependentReviewAnswer>()
-  for (const { goalId, answeredAt, conversationId, note, requestId, source, topic, discussionVersion, sources } of rows) {
-    if (latest.has(goalId) || !reviewSourceAvailable(discussionVersion, sources, source)) continue
-    latest.set(goalId, { answeredAt: answeredAt.toISOString(), conversationId, note, requestId, sourceLabel: source.label, topic })
+  for (const { goalId, answeredAt, conversationId, note, requestId, proposal, originRequestId, discussionVersion, sources } of rows) {
+    if (latest.has(goalId) || !reviewProposalSourceAvailable(originRequestId, discussionVersion, sources, proposal)) continue
+    latest.set(goalId, { answeredAt: answeredAt.toISOString(), conversationId, note, requestId,
+      sourceLabel: proposal.source.label, topic: proposal.topic })
   }
   return latest
 }

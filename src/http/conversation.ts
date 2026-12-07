@@ -23,8 +23,8 @@ export function registerConversation(api: FastifyInstance, conversation: ReturnT
     const result = await conversation.startPractice(request.user!.id, id.data, input.data,
       event => request.log.info({ ...event, requestId: input.data.commandId }, "Practice question"));
     if (result.kind === "done") return result.result;
-    if (result.reason === "missing") return reply.code(404).send({ message: "这轮回复的原文已不可用。" });
-    if (result.reason === "unavailable") return reply.code(503).send({ message: "暂时无法根据这份原文出题，请稍后再试。" });
+    if (result.reason === "missing") return reply.code(404).send({ message: "这轮回复已不可用，请从其他回复开始练习。" });
+    if (result.reason === "unavailable") return reply.code(503).send({ message: "暂时没能生成新的练习题。你可以再试一次。" });
     if (result.reason === "reused") return reply.code(409).send({ message: "这个操作已用于其他内容。请重新操作。" });
     return reply.code(409).send({ message: "请先处理对话里的最新消息，再开始练习。" });
   });

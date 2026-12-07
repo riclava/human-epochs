@@ -43,7 +43,8 @@ async function deleteMaterial(db: PoolClient, userId: string, materialId: string
   const params = [userId, materialSourceId(materialId)];
   const { rows: readers } = await db.query<{ requestId: string }>(
     `SELECT request_id AS "requestId" FROM conversation_turns WHERE user_id = $1 AND ${readsMaterial}`, params);
-  await retireReplies(db, userId, readers.map(row => row.requestId));
+  const requestIds = readers.map(row => row.requestId);
+  await retireReplies(db, userId, requestIds);
   await db.query(`
     UPDATE conversation_turns t SET material_context = jsonb_set(material_context, '{sources}', (
       SELECT jsonb_agg(CASE WHEN source->>'id' = $2
@@ -53,8 +54,9 @@ async function deleteMaterial(db: PoolClient, userId: string, materialId: string
   `, params);
   const { rows: invitations } = await db.query<{ id: string }>(`
     DELETE FROM review_invitations WHERE user_id = $1
-      AND (proposal->'source'->>'id' = $2 OR origin_request_id = ANY($3::uuid[])) RETURNING id
-  `, [...params, readers.map(row => row.requestId)]);
+      AND (proposal->'source'->>'id' = $2 OR origin_request_id = ANY($3::uuid[])
+        OR proposal->'conversationEvidence' ?| $4::text[]) RETURNING id
+  `, [...params, requestIds, requestIds]);
   await retireReviewTurns(db, userId, invitations.map(row => row.id));
   await db.query(`
     UPDATE materials SET text = NULL, fingerprint = NULL, label = '', length = 0, source_url = NULL, fetched_at = NULL,

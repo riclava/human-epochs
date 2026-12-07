@@ -71,8 +71,8 @@ function ReplyActions({ text, source, learning }: { text: string | null; source?
   </Box>
 }
 
-export function ConversationTurnMessage({ turn, status, preview, memory, learning, hint, usedMemories = [], targeted = false }: {
-  turn: ConversationTurn; status?: ReactNode; preview?: string; memory?: ReactNode; learning?: ReactNode; hint?: ReactNode
+export function ConversationTurnMessage({ turn, status, preview, memory, learning, hint, practiceChoices, usedMemories = [], targeted = false }: {
+  turn: ConversationTurn; status?: ReactNode; preview?: string; memory?: ReactNode; learning?: ReactNode; hint?: ReactNode; practiceChoices?: ReactNode
   // The turn the address names, such as a search result; it is marked and can take focus.
   targeted?: boolean
   // Memories this reply was given that the user can still see. Forgotten ones are gone from the snapshot.
@@ -81,9 +81,13 @@ export function ConversationTurnMessage({ turn, status, preview, memory, learnin
   const explanationSource = turn.kind === 'user' ? turn.explanationSource : undefined
   const source = explanationSource && { model: '在线解释', course: '课程导读', excerpt: '原文摘录' }[explanationSource]
   const blocks = turn.kind === 'user' ? turn.replyBlocks : turn.questionBlocks
+  const fillBlank = turn.kind === 'review_question' && turn.practice?.type === 'fill_blank'
+  const choices = turn.kind === 'review_question' && turn.practice && 'options' in turn.practice ? turn.practice.options : undefined
+  const text = blocks && replyText(blocks)
+  const copiedText = text && choices ? [text, ...choices.map(choice => '- ' + choice)].join('\n') : text
   const unavailableMessage = turn.kind === 'review_question' ? '这道复习题已不可用。' : '这部分回复已失效。'
   return <Box className={targeted ? 'conversation-turn is-target' : 'conversation-turn'} id={'turn-' + turn.requestId}
-    tabIndex={targeted ? -1 : undefined} aria-current={targeted ? 'location' : undefined}>
+    tabIndex={-1} aria-current={targeted ? 'location' : undefined}>
     {turn.kind === 'user' && <Box className="user-message">
       <Box className="user-bubble"><Strong className="sr-only">你</Strong><Paragraph>{turn.messageText}</Paragraph></Box>
       {(turn.materialContext || memory) && <Box className="user-message-tools">
@@ -94,26 +98,34 @@ export function ConversationTurnMessage({ turn, status, preview, memory, learnin
     </Box>}
     <Box className="agent-message">
       <Strong className="sr-only">Throughline</Strong>
-      {blocks ? blocks.map(block => {
-        if (block.kind === 'unavailable') return <Paragraph key={block.id}>{unavailableMessage}</Paragraph>
-        if (block.kind === 'goal_proposal') return <GoalProposalCard key={block.id} block={block} requestId={turn.requestId} />
-        if (block.kind === 'goal_progress_proposal') return <GoalProgressCard key={block.id} block={block} />
-        if (block.kind === 'review_schedule') return <ReviewScheduleCard key={block.id} block={block} requestId={turn.requestId} />
-        return <Box key={block.id}>
-          {block.kind === 'text' && <ReplyMarkdown text={block.text} streaming={false} />}
-          {block.kind === 'event_log' && <EventLog block={block} />}
-          {block.kind === 'diagram' && <Diagram block={block} />}
-          <Citations citations={block.kind === 'excerpt' ? [block.source] : block.citations} />
-        </Box>
-      }) : preview ? <ReplyMarkdown text={previewReplyText(preview)} streaming /> : status}
+      {blocks ? <ConversationContentBlocks blocks={blocks} requestId={turn.requestId} fillBlank={fillBlank} unavailableMessage={unavailableMessage} />
+        : preview ? <ReplyMarkdown text={previewReplyText(preview)} streaming /> : status}
+      {practiceChoices}
       {hint}
       {blocks && usedMemories.length > 0 && <Details className="used-memories">
         <Summary>参考了 {usedMemories.length} 条记忆</Summary>
         <UnorderedList>{usedMemories.map(record => <ListItem key={record.id}>{record.body}</ListItem>)}</UnorderedList>
       </Details>}
-      {blocks && <ReplyActions text={replyText(blocks)} source={source} learning={learning} />}
+      {blocks && <ReplyActions text={copiedText} source={source} learning={learning} />}
     </Box>
   </Box>
+}
+
+export function ConversationContentBlocks({ blocks, requestId, fillBlank, unavailableMessage = '这部分回复已失效。' }: {
+  blocks: ConversationContent; requestId: string; fillBlank?: boolean; unavailableMessage?: string
+}) {
+  return blocks.map(block => {
+    if (block.kind === 'unavailable') return <Paragraph key={block.id}>{unavailableMessage}</Paragraph>
+    if (block.kind === 'goal_proposal') return <GoalProposalCard key={block.id} block={block} requestId={requestId} />
+    if (block.kind === 'goal_progress_proposal') return <GoalProgressCard key={block.id} block={block} />
+    if (block.kind === 'review_schedule') return <ReviewScheduleCard key={block.id} block={block} requestId={requestId} />
+    return <Box key={block.id}>
+      {block.kind === 'text' && <ReplyMarkdown text={fillBlank ? block.text.replaceAll('____', '\\_\\_\\_\\_') : block.text} streaming={false} />}
+      {block.kind === 'event_log' && <EventLog block={block} />}
+      {block.kind === 'diagram' && <Diagram block={block} />}
+      <Citations citations={block.kind === 'excerpt' ? [block.source] : block.citations} />
+    </Box>
+  })
 }
 
 function Citations({ citations }: { citations?: ConversationCitation[] }) {

@@ -11,10 +11,12 @@ import { limitModelHistory } from "./model-history.js";
 import { runModelLoop } from "./model-loop.js";
 import { conversationPrompt, memoryDataNote } from "./prompts.js";
 import { generatePractice, type PracticeEvidence } from "./practice.js";
+import { givePracticeFeedback, type PracticeFeedbackInput } from "./practice-feedback.js";
 import { resolveReviewSchedule, type ReviewScheduleContext } from "./review-schedule.js";
 
 export type TurnContext =
   | { kind: "conversation"; history: ConversationMessage[]; memory?: string; proposals?: ProposalContext; reviewSchedule?: ReviewScheduleContext }
+  | ({ kind: "practice" } & PracticeFeedbackInput)
   | { kind: "material"; prompt: MaterialPrompt; publication?: MaterialPublication; currentGoalId?: string };
 
 export interface TurnReply {
@@ -22,6 +24,7 @@ export interface TurnReply {
   explanationSource?: UserConversationTurn["explanationSource"];
   review?: ReviewProposal;
   reviewOutcome?: ReviewOutcome;
+  practiceFeedback?: true;
   reviewScheduleTarget?: ReviewScheduleTarget;
 }
 
@@ -109,6 +112,17 @@ export function createTurnRunner(model: ModelClient | null, now = Date.now) {
           output = { replyBlocks: [...replyBlocks, ...progress], explanationSource, ...(review ? { review } : {}), ...(reviewOutcome ? { reviewOutcome } : {}) };
           break;
         }
+        case "practice": {
+          const feedback = callModel && await givePracticeFeedback(context, callModel);
+          if (!feedback) return { kind: "failed", reason: "empty_reply" };
+          const progress = feedback.goalProgress && context.goal
+            ? [{ kind: "goal_progress_proposal" as const, progress: feedback.goalProgress, goalId: context.goal.id }] : [];
+          output = {
+            replyBlocks: [{ kind: "text", text: feedback.feedback }, ...progress], practiceFeedback: true,
+            review: feedback.review, reviewOutcome: feedback.outcome,
+          };
+          break;
+        }
       }
       options.signal?.throwIfAborted();
     } catch {
@@ -122,7 +136,7 @@ export function createTurnRunner(model: ModelClient | null, now = Date.now) {
 
   async function preparePractice(evidence: PracticeEvidence, settings: Readonly<AgentSettings>, options: Pick<RunOptions, "observe"> = {}) {
     if (!model) return;
-    return generatePractice(evidence, modelCaller(model, now() + 90_000, settings, now, options));
+    return generatePractice(evidence, modelCaller(model, now() + 90_000, settings, now, options), settings);
   }
 
   return { mode, runTurn, preparePractice };

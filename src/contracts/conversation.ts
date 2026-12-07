@@ -36,9 +36,7 @@ export const conversationMaterialSelectionSchema = z.strictObject({
   excerpt: z.strictObject({ label: clean(materialLabelLimit), text: clean(materialTextLimit) }).optional(),
   // Materials already in the user's library, chosen instead of uploading the text again.
   materialIds: z.array(requestId).max(materialSourceLimit).optional(),
-  // A standalone source check requested from an ordinary reply before starting a practice question.
-  preparePractice: z.literal(true).optional(),
-}).refine(selection => !selection.preparePractice || (!selection.parentRequestId && (!!selection.excerpt || !!selection.materialIds?.length)))
+})
 export type ConversationMaterialSelection = z.infer<typeof conversationMaterialSelectionSchema>
 
 const timeZoneSchema = z.string().max(100).refine(value => {
@@ -81,7 +79,6 @@ export interface ConversationMaterialContext {
   discussionVersion: string | null
   discussionId: string
   sources: MaterialSourceView[]
-  preparePractice?: true
 }
 
 const citationSchema = z.strictObject({ sourceId: z.string().min(1), label: z.string(), quote: z.string().min(1) })
@@ -228,7 +225,24 @@ export interface UserConversationTurn {
   // Personal memories the published reply was given. Only the conversation snapshot carries them.
   memoryIds?: string[]
   canStartPractice?: true
+  practiceChoiceText?: string
+  practiceAnswerTo?: string
+  practiceNext?: PracticeNext
   practiceFollowup?: { reviewInvitationId: string; scheduled: boolean }
+}
+
+export const practiceQuestionSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('single_choice'), options: z.array(clean(160)).min(2).max(6) }),
+  z.strictObject({ type: z.literal('multiple_choice'), options: z.array(clean(160)).min(3).max(6) }),
+  z.strictObject({ type: z.literal('true_false'), options: z.tuple([z.literal('正确'), z.literal('错误')]) }),
+  z.strictObject({ type: z.literal('fill_blank') }),
+  z.strictObject({ type: z.literal('short_answer') }),
+])
+export type PracticeQuestion = z.infer<typeof practiceQuestionSchema>
+
+interface PracticeNext {
+  originRequestId: string
+  previousQuestionRequestId: string
 }
 
 export interface ReviewQuestionTurn {
@@ -237,10 +251,14 @@ export interface ReviewQuestionTurn {
   status: 'complete'
   questionBlocks: ConversationContent
   reviewInvitationId?: string
+  practice?: PracticeQuestion
+  practiceNext?: PracticeNext
   hint?: { text?: string }
 }
 
-export const startPracticeSchema = z.strictObject({ commandId: requestId, originRequestId: requestId })
+export const startPracticeSchema = z.strictObject({
+  commandId: requestId, originRequestId: requestId, previousQuestionRequestId: requestId.optional(),
+})
 export type StartPractice = z.infer<typeof startPracticeSchema>
 
 export type ConversationTurn = UserConversationTurn | ReviewQuestionTurn

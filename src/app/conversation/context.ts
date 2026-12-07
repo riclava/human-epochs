@@ -14,6 +14,7 @@ import { readActiveGoals, readConversationGoal, readGoalTitles } from "../../obj
 import { readSummary, type ConversationSummary } from "./summaries.js";
 import { loadMaterialSources, type StoredMaterialContext } from "./materials.js";
 import { readHistory, type HistoryTurn } from "./history.js";
+import { loadPracticeEvidenceText } from "./practice.js";
 import type { ReceiptReviewContext, TurnMemory } from "./turns.js";
 
 export function loadContext(
@@ -29,6 +30,18 @@ export function loadContext(
     if (reviewInvitationId) {
       const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
       if (!review) throw new Error("Review source unavailable");
+      if (review.proposal.conversationEvidence) {
+        const evidence = await loadPracticeEvidenceText(db, userId, review.originRequestId,
+          review.proposal.conversationEvidence, settings.historyBytes);
+        if (!evidence) throw new Error("Practice context unavailable");
+        const { rows: [saved] } = await db.query<{ choiceText: string | null; answer: string }>(`
+          SELECT practice_choice_text AS "choiceText", message_text AS answer FROM conversation_turns WHERE user_id = $1 AND request_id = $2
+        `, [userId, requestId]);
+        const context: TurnContext = { kind: "practice", proposal: review.proposal, answer: saved?.answer ?? text,
+          choiceText: saved?.choiceText ?? null, hintUsed: review.hintClaimed, evidence,
+          ...(goal && currentGoal ? { goal: { id: goal.id, ...currentGoal } } : {}) };
+        return { context, memory: undefined };
+      }
       const { source, question: reviewQuestion, answer } = review.proposal;
       const context: TurnContext = { kind: "material", prompt: {
         question: text, history: [question], sources: [source], ...(online ? { offerReview: true } : {}),
@@ -46,7 +59,7 @@ export function loadContext(
       reviewSchedule && reviewScheduleReference(reviewSchedule));
     const publication = materialContext && publishedDiscussions.find(item => item.discussionVersion === materialContext.discussionVersion);
     // Any material whose sources are still valid can be reviewed later, whether it is a course or the user's own text.
-    const offer = online && materialContext && !materialContext.preparePractice && !reference
+    const offer = online && materialContext && !reference
       && materialContext.sources.every(source => reviewSourceValid(materialContext.discussionVersion, source));
 
     const context: TurnContext = materialContext

@@ -14,11 +14,12 @@ import { ConversationHeader } from './ConversationHeader'
 import { ConversationDetails, isWideConversationDetails, useWideConversationDetails } from './ConversationDetails'
 import { ConversationTimeline } from './ConversationTimeline'
 import { ConversationGoalPicker } from './ConversationGoalPicker'
-import { PracticeHint, PracticeStartButton, SchedulePracticeButton } from './LearningActions'
-import { PracticeSourceDialog } from './PracticeSourceDialog'
+import { PracticeHint, SchedulePracticeButton } from './LearningActions'
+import { PracticeChoices } from './PracticeChoices'
+import { PracticeDialog } from './PracticeDialog'
+import { usePracticeDialog } from './usePracticeDialog'
 import { icons } from './icons'
 import { projectPath } from './project-path'
-import { conversationTurnHref } from './routes'
 import type { WorkspacePageProps } from './workspace-pages'
 import { Button, Link } from './ui/controls'
 import { Box, Heading, Image, Inline, Paragraph, Section } from './ui/elements'
@@ -68,7 +69,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   focusComposer, mobileNavigation, projectLocations, startingLocationId, onChooseLocation, onMoveConversation, onShowLocation,
   onConversationLocationRead }: WorkspacePageProps & { conversationId: string }) {
   const conversation = useConversationSession(userId, conversationId, onUnauthorized, startingLocationId)
-  const { snapshot, draft, latest, items, busy, canSend, activeId, hasHistory, loadError } = conversation
+  const { snapshot, latest, items, busy, canSend, activeId, hasHistory, loadError } = conversation
   const savedLocation = snapshot?.title ? snapshot.locationId : undefined
   const locationId = listing ? listing.locationId : savedLocation ?? null
   const locationExists = !locationId || projectLocations.some(location => location.id === locationId)
@@ -87,8 +88,6 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const [dismissedReviewInvitation, setDismissedReviewInvitation] = useState<string>()
   const [atLatest, setAtLatest] = useState(true)
   const [readingFile, setReadingFile] = useState(false)
-  const [startingPractice, setStartingPractice] = useState(false)
-  const [practiceSource, setPracticeSource] = useState<{ question: string; opener: HTMLButtonElement } | null>(null)
   const [preference, setPreference] = useState<'goal' | 'memory' | null>(null)
   const wideDetails = useWideConversationDetails()
   const [dockedDetails, setDockedDetails] = useState<boolean | null>(null)
@@ -97,6 +96,8 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const detailsId = useId()
   const detailsToggle = useRef<HTMLButtonElement>(null)
   const attachmentToggle = useRef<HTMLButtonElement>(null)
+  const practice = usePracticeDialog(userId, conversationId, conversation, readingFile, onUnauthorized)
+  const startingPractice = practice.generating
   const readyToSend = canSend && !readingFile && !startingPractice
   const field = useRef<HTMLTextAreaElement>(null)
   const scrollPane = useRef<HTMLElement>(null)
@@ -105,8 +106,15 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   useEffect(() => { if (focusComposer) field.current?.focus() }, [focusComposer])
   useEffect(() => { if (wideDetails) setDrawerDetails(false) }, [wideDetails])
 
-  const activeReviewInvitationId = latest?.kind === 'review_question' ? latest.reviewInvitationId : undefined
-  const reviewInvitation = !loadError && !activeReviewInvitationId && snapshot?.reviewInvitation?.reviewInvitationId !== dismissedReviewInvitation
+  const activeQuestion = latest?.kind === 'review_question' && latest.reviewInvitationId ? latest : undefined
+  const activeReviewInvitationId = activeQuestion?.practice ? undefined : activeQuestion?.reviewInvitationId
+  const composer = activeQuestion?.practice ? { ...conversation, draft: conversation.messageDraft, saveDraft: conversation.saveMessageDraft } : conversation
+  const { draft } = composer
+  const practiceAnswered = new Set(items.flatMap(({ turn, status }) =>
+    turn.kind === 'user' && status === 'complete' && turn.practiceAnswerTo ? [turn.practiceAnswerTo] : []))
+  const currentPracticeQuestionId = activeQuestion?.requestId ?? (latest?.kind === 'user'
+    && (latest.status === 'pending' || latest.status === 'retryable') ? latest.practiceAnswerTo : undefined)
+  const reviewInvitation = !loadError && !activeQuestion && snapshot?.reviewInvitation?.reviewInvitationId !== dismissedReviewInvitation
     ? snapshot?.reviewInvitation : undefined
   const memoriesBySource = useMemo(() => groupBySource(snapshot?.memories ?? []), [snapshot?.memories])
   const candidatesBySource = useMemo(() => groupBySource(snapshot?.candidates ?? []), [snapshot?.candidates])
@@ -133,14 +141,14 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const startingGoal = draft.goalId ? learningGoals.goals?.find(goal => goal.id === draft.goalId) : undefined
   const learningSession = { userId, onUnauthorized }
 
-  function send(message: UnsentMessage, onReceived?: () => void) {
+  function send(message: UnsentMessage) {
     if (!readyToSend) return
     setReviewStatus('')
     if (reviewInvitation) setDismissedReviewInvitation(reviewInvitation.reviewInvitationId)
     followLatest.current = true
     setAtLatest(true)
-    if (!onReceived && window.matchMedia('(pointer: fine)').matches) field.current?.focus()
-    void conversation.send(message, onReceived)
+    if (window.matchMedia('(pointer: fine)').matches) field.current?.focus()
+    void conversation.send(message)
   }
 
   function finishReview(action: ReviewInvitationAnswer, restoreFocus: boolean) {
@@ -153,19 +161,14 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
     if (restoreFocus) field.current?.focus()
   }
 
-  function openPractice(questionRequestId: string) {
-    conversation.refresh()
-    window.location.hash = conversationTurnHref(conversationId, questionRequestId)
-  }
-
-  function closePracticeSource(accepted: boolean) {
-    const opener = practiceSource?.opener
-    setPracticeSource(null)
-    requestAnimationFrame(() => {
-      const fallback = window.matchMedia('(pointer: fine)').matches ? field.current : scrollPane.current
-      const target = !accepted && opener?.isConnected && !opener.disabled ? opener : fallback
-      target?.focus({ preventScroll: true })
-    })
+  function practiceReturnFocus() {
+    const trigger = practice.opener.current
+    if (trigger?.isConnected && !trigger.matches(':disabled,[aria-disabled="true"]')) return trigger
+    for (const requestId of [practice.feedback?.requestId, practice.question?.requestId]) {
+      const entry = requestId && document.getElementById('practice-open-' + requestId)
+      if (entry) return entry
+    }
+    return field.current
   }
 
   function toggleDetails() {
@@ -238,26 +241,32 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
               </Box>}
               <Box className="conversation-log" role="log" aria-label="对话记录" aria-relevant="additions text">
                 {items.map(({ turn, status, preview, progress }) => <ConversationTurnMessage key={turn.requestId} turn={turn} targeted={turn.requestId === targetTurn}
-                  learning={turn.kind === 'user' && <>
-                    {turn.canStartPractice && snapshot?.mode === 'model' && <PracticeStartButton {...learningSession} conversationId={conversationId}
-                      originRequestId={turn.requestId} disabled={!readyToSend || !!activeReviewInvitationId}
-                      onPendingChange={setStartingPractice} onStarted={openPractice} />}
-                    {snapshot?.mode === 'model' && turn.status === 'complete' && !turn.materialContext && !turn.explanationSource &&
-                      turn.replyBlocks?.some(block => block.kind === 'text') &&
-                      <Button type="button" className="quiet" aria-haspopup="dialog" disabled={!readyToSend || !!activeReviewInvitationId}
-                        onClick={event => setPracticeSource({ question: turn.messageText, opener: event.currentTarget })}>练一题</Button>}
-                    {turn.practiceFollowup && <SchedulePracticeButton {...learningSession} reviewInvitationId={turn.practiceFollowup.reviewInvitationId}
-                      scheduled={turn.practiceFollowup.scheduled} onChange={conversation.refresh} />}
+                  learning={<>
+                    {turn.kind === 'user' && turn.canStartPractice && snapshot?.mode === 'model' &&
+                      <Button type="button" className="quiet" aria-haspopup="dialog" disabled={!readyToSend || !!activeQuestion}
+                        onClick={event => practice.start(turn.requestId, event.currentTarget)}>练一题</Button>}
+                    {turn.kind === 'review_question' && turn.practice && !practiceAnswered.has(turn.requestId) &&
+                      <Button type="button" id={'practice-open-' + turn.requestId} className="quiet" aria-haspopup="dialog" disabled={startingPractice}
+                        onClick={event => practice.openQuestion(turn.requestId, event.currentTarget)}>
+                        {turn.requestId === currentPracticeQuestionId ? '继续练习' : '查看练习'}
+                      </Button>}
+                    {turn.kind === 'user' && turn.practiceAnswerTo &&
+                      <Button type="button" id={'practice-open-' + turn.requestId} className="quiet" aria-haspopup="dialog" disabled={startingPractice}
+                        onClick={event => { if (turn.practiceAnswerTo) practice.openQuestion(turn.practiceAnswerTo, event.currentTarget) }}>
+                        {turn.status === 'complete' ? '查看练习' : '继续练习'}
+                      </Button>}
                   </>}
-                  hint={turn.kind === 'review_question' && turn.hint && <PracticeHint {...learningSession} text={turn.hint.text}
+                  practiceChoices={turn.kind === 'review_question' && turn.practice && 'options' in turn.practice &&
+                    <PracticeChoices question={turn.practice} />}
+                  hint={turn.kind === 'review_question' && !turn.practice && turn.hint && <PracticeHint {...learningSession} text={turn.hint.text}
                     reviewInvitationId={turn.reviewInvitationId === activeReviewInvitationId ? activeReviewInvitationId : undefined}
-                    onChange={conversation.refresh} />}
+                    disabled={!readyToSend} onChange={conversation.refresh} />}
                   usedMemories={turn.kind === 'user' ? (turn.memoryIds ?? []).flatMap(id => memoriesById.get(id) ?? []) : []}
                   memory={turn.status === 'complete' && turn.kind === 'user' && <PersonalMemorySection {...memoryActions}
                     source={turn} memories={memoriesBySource.get(turn.requestId) ?? []}
                     candidates={candidatesBySource.get(turn.requestId) ?? []} />}
-                  preview={preview} status={turn.kind === 'user' && <ReplyStatus status={status} progress={progress} canSend={readyToSend}
-                    retry={() => send({ requestId: turn.requestId, messageText: turn.messageText })} />} />)}
+                  preview={preview} status={turn.kind === 'user' && !turn.practiceAnswerTo && <ReplyStatus status={status} progress={progress} canSend={readyToSend}
+                    retry={() => send({ requestId: turn.requestId, messageText: turn.practiceChoiceText ?? turn.messageText })} />} />)}
               </Box>
             </Box>
           </Section>
@@ -285,7 +294,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
                 if (restoreFocus) field.current?.focus()
               }} />}
             <Paragraph className="review-status" role="status">{reviewStatus}</Paragraph>
-            <ConversationComposer session={conversation} userId={userId} field={field} discussion={discussion} reviewInvitationId={activeReviewInvitationId}
+            <ConversationComposer session={composer} userId={userId} field={field} discussion={discussion} reviewInvitationId={activeReviewInvitationId}
               attachmentToggle={attachmentToggle}
               readingFile={readingFile} startingPractice={startingPractice} onReadingChange={setReadingFile} onSend={send} onUnauthorized={onUnauthorized} />
           </Box>
@@ -294,17 +303,20 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
           <ConversationTimeline conversationId={conversationId} turns={snapshot.turns}
             currentId={targetTurn ?? (atLatest ? latest?.requestId : undefined)} />
           <ConversationDetails id={detailsId} open={detailsOpen} wide={wideDetails} snapshot={snapshot} goalTitle={goal?.title}
-            toggle={detailsToggle} onClose={() => setDrawerDetails(false)}
+            toggle={detailsToggle} onClose={() => setDrawerDetails(false)} onOpenPractice={practice.openQuestion}
             onAddMaterials={!busy && !readingFile && !startingPractice && !activeReviewInvitationId ? addMaterial : undefined} />
         </>}
       </Box>
-      {practiceSource && <PracticeSourceDialog {...learningSession} question={practiceSource.question} turns={snapshot?.turns}
-        activeRequestId={activeId} disabled={!readyToSend || !!activeReviewInvitationId || snapshot?.mode !== 'model'} error={conversation.sendError}
-        onClose={() => closePracticeSource(false)} onRecovered={() => {
-          conversation.clearSendError()
-          closePracticeSource(true)
-        }}
-        onSend={message => send(message, () => closePracticeSource(true))} />}
+      {practice.open && <PracticeDialog question={practice.question} feedback={practice.feedback} draft={practice.draft}
+        answerable={practice.answerable} busy={practice.busy} loading={practice.loading} error={practice.error}
+        onDraftChange={practice.changeDraft} onSubmit={practice.submit} onRetry={practice.retry} onStop={practice.stop}
+        onNext={practice.next} onClose={practice.close} finalFocus={practiceReturnFocus}
+        hint={practice.question?.hint && <PracticeHint {...learningSession} text={practice.question.hint.text}
+          reviewInvitationId={practice.answerable ? practice.question.reviewInvitationId : undefined}
+          disabled={practice.busy} onChange={conversation.refresh} />}
+        schedule={practice.feedback?.practiceFollowup && <SchedulePracticeButton {...learningSession}
+          reviewInvitationId={practice.feedback.practiceFollowup.reviewInvitationId}
+          scheduled={practice.feedback.practiceFollowup.scheduled} onChange={conversation.refresh} />} />}
     </ProposalsContext.Provider>
   )
 }

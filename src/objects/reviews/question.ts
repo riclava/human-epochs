@@ -5,14 +5,15 @@ import { readReviewInvitations } from "./invitations.js";
 
 // A published question becomes the next turn in its conversation. An active reply or practice already holds that place.
 export async function publishReviewQuestion(
-  db: PoolClient, userId: string, conversationId: string, requestId: string, reviewInvitationId: string, question: string, locationId?: string,
+  db: PoolClient, userId: string, conversationId: string, requestId: string, reviewInvitationId: string, question: string,
+  locationId?: string, skipQuestionRequestId?: string,
 ) {
-  const { rows: [latest] } = await db.query<{ generating: boolean; kind: string; reviewInvitationId: string | null }>(`
-    SELECT (status = 'pending' AND lease_until > clock_timestamp()) AS generating, kind,
+  const { rows: [latest] } = await db.query<{ requestId: string; generating: boolean; kind: string; reviewInvitationId: string | null }>(`
+    SELECT request_id AS "requestId", (status = 'pending' AND lease_until > clock_timestamp()) AS generating, kind,
       review_invitation_id AS "reviewInvitationId"
     FROM conversation_turns WHERE user_id = $1 AND conversation_id = $2 ORDER BY position DESC LIMIT 1
   `, [userId, conversationId]);
-  if (latest?.generating || (latest?.kind === "review_question" && latest.reviewInvitationId
+  if (latest?.generating || (latest?.kind === "review_question" && latest.requestId !== skipQuestionRequestId && latest.reviewInvitationId
     && (await readReviewInvitations(db, userId, [latest.reviewInvitationId])).length)) return false;
   if (!await touchConversation(db, userId, conversationId, question, undefined, locationId)) return false;
   const questionBlocks = JSON.stringify([{ id: randomUUID(), kind: "text", text: question }]);

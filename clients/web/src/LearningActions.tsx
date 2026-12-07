@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { HttpError, request } from './api'
+import { HttpError } from './api'
 import { sendCommand, useCommandIds, type Unsent } from './objects-client'
 import { conversationTurnHref } from './routes'
 import { Button } from './ui/controls'
@@ -19,12 +19,11 @@ interface ActionButtonProps<Result> {
   disabled?: boolean
   onUnauthorized: () => void
   run: () => Promise<Result>
-  onPendingChange?: (pending: boolean) => void
   onSuccess: (result: Result) => void
 }
 
 function ActionButton<Result>({ label, accessibleLabel, pendingLabel, failureMessage, className, disabled, onUnauthorized, run,
-  onPendingChange, onSuccess }: ActionButtonProps<Result>) {
+  onSuccess }: ActionButtonProps<Result>) {
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState('')
   const inFlight = useRef(false)
@@ -35,7 +34,6 @@ function ActionButton<Result>({ label, accessibleLabel, pendingLabel, failureMes
     inFlight.current = true
     setPending(true)
     setFailure('')
-    onPendingChange?.(true)
     try {
       const result = await run()
       if (button.isConnected) onSuccess(result)
@@ -48,7 +46,6 @@ function ActionButton<Result>({ label, accessibleLabel, pendingLabel, failureMes
     } finally {
       inFlight.current = false
       setPending(false)
-      onPendingChange?.(false)
     }
   }
 
@@ -59,24 +56,6 @@ function ActionButton<Result>({ label, accessibleLabel, pendingLabel, failureMes
     <Inline className="sr-only" role="status">{pending ? pendingLabel : ''}</Inline>
     {failure && <Paragraph id={errorId} className="form-error" role="alert">{failure}</Paragraph>}
   </Box>
-}
-
-export function PracticeStartButton({ userId, conversationId, originRequestId, disabled, onPendingChange, onUnauthorized, onStarted }:
-  SessionAction & { conversationId: string; originRequestId: string; disabled: boolean; onPendingChange: (pending: boolean) => void;
-    onStarted: (questionRequestId: string) => void }) {
-  const ids = useCommandIds()
-  return <ActionButton label="用这份材料练一题" pendingLabel="正在出题…" className="quiet" disabled={disabled}
-    failureMessage="暂时无法出题。请检查网络连接后重试。" onUnauthorized={onUnauthorized} onPendingChange={onPendingChange}
-    run={async () => {
-      const taken = ids.take(originRequestId)
-      const response = await request(`/conversations/${conversationId}/practice`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-        body: JSON.stringify({ commandId: taken.id, originRequestId }),
-      })
-      const { questionRequestId }: { questionRequestId: string } = await response.json()
-      taken.settle()
-      return questionRequestId
-    }} onSuccess={onStarted} />
 }
 
 type ReviewCommand = Extract<Unsent<'review'>, { operation: 'start_review' | 'request_hint' | 'schedule_followup' }>
@@ -117,15 +96,15 @@ function useRevealedAction(revealed: boolean, onChange: () => void) {
   return { region, refresh }
 }
 
-export function PracticeHint({ reviewInvitationId, text, onChange, ...session }: SessionAction & {
-  reviewInvitationId?: string; text?: string; onChange: () => void
+export function PracticeHint({ reviewInvitationId, text, disabled, onChange, ...session }: SessionAction & {
+  reviewInvitationId?: string; text?: string; disabled?: boolean; onChange: () => void
 }) {
   const { region, refresh } = useRevealedAction(!!text, onChange)
   if (!text && !reviewInvitationId) return null
   return <Box ref={region} className="practice-hint-action">
     {text ? <Paragraph className="practice-hint" tabIndex={-1}><Strong>提示</Strong>{text}</Paragraph>
       : reviewInvitationId && <ReviewActionButton {...session} command={{ operation: 'request_hint', reviewInvitationId }} label="查看提示"
-        pendingLabel="正在读取提示…" failureMessage="暂时无法读取提示。请重试。" className="quiet" onSuccess={refresh} />}
+        pendingLabel="正在读取提示…" failureMessage="暂时无法读取提示。请重试。" className="quiet" disabled={disabled} onSuccess={refresh} />}
   </Box>
 }
 
