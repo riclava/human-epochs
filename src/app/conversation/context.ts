@@ -24,43 +24,43 @@ export function loadContext(
   return inTransaction(pool, async db => {
     await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
     const question = { role: "user", content: text } as const;
+    const goal = online ? await readConversationGoal(db, userId, requestId) : undefined;
+    const currentGoal = goal && { title: goal.title, motivation: goal.motivation, progress: goal.progress };
     if (reviewInvitationId) {
       const [review] = await readReviewInvitations(db, userId, [reviewInvitationId]);
       if (!review) throw new Error("Review source unavailable");
       const { source, question: reviewQuestion, answer } = review.proposal;
-      const goal = online ? await readConversationGoal(db, userId, requestId) : undefined;
       const context: TurnContext = { kind: "material", prompt: {
         question: text, history: [question], sources: [source], ...(online ? { offerReview: true } : {}),
         review: { question: reviewQuestion, answer, ...(review.hintClaimed ? { hintUsed: true } : {}),
           ...(review.manual ? { manual: true } : {}) },
-        ...(goal ? { currentGoal: { title: goal.title, motivation: goal.motivation, progress: goal.progress } } : {}),
+        ...(currentGoal ? { currentGoal } : {}),
       }, ...(goal ? { currentGoalId: goal.id } : {}) };
       return { context, memory: undefined };
     }
 
     const prior = await readHistory(db, userId, requestId, text, !!materialContext);
-    const currentGoal = online && !materialContext ? await readConversationGoal(db, userId, requestId) : undefined;
     const reviewSchedule = online && reviewContext.reviewScheduleTargets.length
       ? await loadReviewSchedule(db, userId, text, reviewContext, prior.at(-1)) : undefined;
-    const { history, reference, memory } = await buildHistory(db, userId, prior, question, settings.historyBytes, !!materialContext, online, currentGoal,
+    const { history, reference, memory } = await buildHistory(db, userId, prior, question, settings.historyBytes, !!materialContext, online, materialContext ? undefined : goal,
       reviewSchedule && reviewScheduleReference(reviewSchedule));
     const publication = materialContext && publishedDiscussions.find(item => item.discussionVersion === materialContext.discussionVersion);
     // Any material whose sources are still valid can be reviewed later, whether it is a course or the user's own text.
-    const offer = online && materialContext && !reference
+    const offer = online && materialContext && !materialContext.preparePractice && !reference
       && materialContext.sources.every(source => reviewSourceValid(materialContext.discussionVersion, source));
 
     const context: TurnContext = materialContext
       ? {
           kind: "material",
           prompt: { question: text, history, sources: await loadMaterialSources(db, userId, materialContext), ...(reference ? { memory: reference } : {}),
-            ...(offer ? { offerReview: true } : {}) },
+            ...(offer ? { offerReview: true } : {}), ...(currentGoal ? { currentGoal } : {}) },
           publication,
         }
       : {
           kind: "conversation", history, ...(reference ? { memory: reference } : {}),
           ...(reviewSchedule ? { reviewSchedule } : {}),
           ...(online ? { proposals: {
-            knownGoals: await readGoalTitles(db, userId), ...(currentGoal ? { currentGoalId: currentGoal.id } : {}),
+            knownGoals: await readGoalTitles(db, userId), ...(goal ? { currentGoalId: goal.id } : {}),
           } } : {}),
         };
     return { context, memory };

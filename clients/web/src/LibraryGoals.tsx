@@ -3,11 +3,11 @@ import type { FormEvent } from 'react'
 import { activeLearningGoalLimit, goalNoteLimit, goalTitleLimit, type LearningGoal } from '../../../src/contracts/learning-goal'
 import type { LibrarySectionProps } from './LibraryView'
 import { useObject, type Unsent } from './objects-client'
-import { conversationHref } from './routes'
-import { ConfirmDialog, matchesQuery, RowActions } from './ui'
+import { conversationHref, conversationTurnHref } from './routes'
+import { ConfirmDialog, formatDay, matchesQuery, RowActions } from './ui'
 import { DialogHeading, Modal } from './ui/overlays'
 import { Button, Form, Input, Label, Link, TextArea } from './ui/controls'
-import { Box, Heading, Inline, ListItem, Paragraph, Section, UnorderedList } from './ui/elements'
+import { Box, Heading, Inline, ListItem, Paragraph, Section, Time, UnorderedList } from './ui/elements'
 
 type Status = LearningGoal['status']
 type Fields = Pick<LearningGoal, 'title' | 'motivation' | 'progress'>
@@ -49,11 +49,17 @@ const resultText = { recalled: '独立答出', partial: '部分答出', forgotte
 // What has happened under the goal and where to continue: its recent conversations, with due reviews marked.
 function GoalActivity({ goal }: { goal: LearningGoal }) {
   const { activity } = goal
+  const assessment = activity.latestIndependentAnswer
   if (!activity.conversationCount) return <Paragraph className="object-detail">还没有对话归入这个目标。在对话标题旁的「学习目标」里选择它即可归入。</Paragraph>
   const facts = [`${activity.conversationCount} 个对话`, activity.reviewTopics && `${activity.reviewTopics} 个复习主题`,
     activity.dueReviews && `${activity.dueReviews} 个复习已到期`, activity.latestResult && `最近一次复习：${resultText[activity.latestResult]}`]
   return <Box className="goal-activity">
     <Paragraph className="object-detail">{facts.filter(Boolean).join(' · ')}</Paragraph>
+    {assessment && <>
+      <Paragraph className="object-detail">最近独立答出 · {assessment.topic} · {assessment.sourceLabel} · <Time dateTime={assessment.answeredAt}>{formatDay(assessment.answeredAt)}</Time></Paragraph>
+      <Paragraph className="object-detail">{assessment.note} <Link href={conversationTurnHref(assessment.conversationId, assessment.requestId)}
+        aria-label={`查看作答：${assessment.topic}`}>查看作答</Link></Paragraph>
+    </>}
     <UnorderedList aria-label={`${goal.title} 的最近对话`}>{activity.conversations.map(item => <ListItem key={item.id}>
       <Link href={conversationHref(item.id)}>{item.title}</Link>{item.reviewDue && <Inline className="object-tag">有复习到期</Inline>}
     </ListItem>)}</UnorderedList>

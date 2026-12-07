@@ -15,6 +15,7 @@ import { ConversationDetails, isWideConversationDetails, useWideConversationDeta
 import { ConversationTimeline } from './ConversationTimeline'
 import { ConversationGoalPicker } from './ConversationGoalPicker'
 import { PracticeHint, PracticeStartButton, SchedulePracticeButton } from './LearningActions'
+import { PracticeSourceDialog } from './PracticeSourceDialog'
 import { icons } from './icons'
 import { projectPath } from './project-path'
 import { conversationTurnHref } from './routes'
@@ -87,6 +88,7 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const [atLatest, setAtLatest] = useState(true)
   const [readingFile, setReadingFile] = useState(false)
   const [startingPractice, setStartingPractice] = useState(false)
+  const [practiceSource, setPracticeSource] = useState<{ question: string; opener: HTMLButtonElement } | null>(null)
   const [preference, setPreference] = useState<'goal' | 'memory' | null>(null)
   const wideDetails = useWideConversationDetails()
   const [dockedDetails, setDockedDetails] = useState<boolean | null>(null)
@@ -131,14 +133,14 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   const startingGoal = draft.goalId ? learningGoals.goals?.find(goal => goal.id === draft.goalId) : undefined
   const learningSession = { userId, onUnauthorized }
 
-  function send(message: UnsentMessage) {
+  function send(message: UnsentMessage, onReceived?: () => void) {
     if (!readyToSend) return
     setReviewStatus('')
     if (reviewInvitation) setDismissedReviewInvitation(reviewInvitation.reviewInvitationId)
     followLatest.current = true
     setAtLatest(true)
-    if (window.matchMedia('(pointer: fine)').matches) field.current?.focus()
-    void conversation.send(message)
+    if (!onReceived && window.matchMedia('(pointer: fine)').matches) field.current?.focus()
+    void conversation.send(message, onReceived)
   }
 
   function finishReview(action: ReviewInvitationAnswer, restoreFocus: boolean) {
@@ -154,6 +156,16 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
   function openPractice(questionRequestId: string) {
     conversation.refresh()
     window.location.hash = conversationTurnHref(conversationId, questionRequestId)
+  }
+
+  function closePracticeSource(accepted: boolean) {
+    const opener = practiceSource?.opener
+    setPracticeSource(null)
+    requestAnimationFrame(() => {
+      const fallback = window.matchMedia('(pointer: fine)').matches ? field.current : scrollPane.current
+      const target = !accepted && opener?.isConnected && !opener.disabled ? opener : fallback
+      target?.focus({ preventScroll: true })
+    })
   }
 
   function toggleDetails() {
@@ -226,10 +238,14 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
               </Box>}
               <Box className="conversation-log" role="log" aria-label="对话记录" aria-relevant="additions text">
                 {items.map(({ turn, status, preview, progress }) => <ConversationTurnMessage key={turn.requestId} turn={turn} targeted={turn.requestId === targetTurn}
-                  learning={turn.kind === 'user' && ((turn.canStartPractice && snapshot?.mode !== 'guided') || turn.practiceFollowup) && <>
-                    {turn.canStartPractice && snapshot?.mode !== 'guided' && <PracticeStartButton {...learningSession} conversationId={conversationId}
+                  learning={turn.kind === 'user' && <>
+                    {turn.canStartPractice && snapshot?.mode === 'model' && <PracticeStartButton {...learningSession} conversationId={conversationId}
                       originRequestId={turn.requestId} disabled={!readyToSend || !!activeReviewInvitationId}
                       onPendingChange={setStartingPractice} onStarted={openPractice} />}
+                    {snapshot?.mode === 'model' && turn.status === 'complete' && !turn.materialContext && !turn.explanationSource &&
+                      turn.replyBlocks?.some(block => block.kind === 'text') &&
+                      <Button type="button" className="quiet" aria-haspopup="dialog" disabled={!readyToSend || !!activeReviewInvitationId}
+                        onClick={event => setPracticeSource({ question: turn.messageText, opener: event.currentTarget })}>练一题</Button>}
                     {turn.practiceFollowup && <SchedulePracticeButton {...learningSession} reviewInvitationId={turn.practiceFollowup.reviewInvitationId}
                       scheduled={turn.practiceFollowup.scheduled} onChange={conversation.refresh} />}
                   </>}
@@ -282,6 +298,13 @@ function ConversationPane({ userId, onUnauthorized, heading, conversationId, onC
             onAddMaterials={!busy && !readingFile && !startingPractice && !activeReviewInvitationId ? addMaterial : undefined} />
         </>}
       </Box>
+      {practiceSource && <PracticeSourceDialog {...learningSession} question={practiceSource.question} turns={snapshot?.turns}
+        activeRequestId={activeId} disabled={!readyToSend || !!activeReviewInvitationId || snapshot?.mode !== 'model'} error={conversation.sendError}
+        onClose={() => closePracticeSource(false)} onRecovered={() => {
+          conversation.clearSendError()
+          closePracticeSource(true)
+        }}
+        onSend={message => send(message, () => closePracticeSource(true))} />}
     </ProposalsContext.Provider>
   )
 }

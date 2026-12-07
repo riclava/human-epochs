@@ -27,6 +27,15 @@ export const learningGoalCommandSchema = z.discriminatedUnion('operation', [
 ])
 export type LearningGoalCommand = z.infer<typeof learningGoalCommandSchema>
 
+export interface IndependentReviewAnswer {
+  topic: string
+  sourceLabel: string
+  note: string
+  answeredAt: string
+  conversationId: string
+  requestId: string
+}
+
 // What has happened under a goal, read from the conversations that belong to it.
 export interface LearningGoalActivity {
   conversationCount: number
@@ -35,6 +44,7 @@ export interface LearningGoalActivity {
   reviewTopics: number
   dueReviews: number
   latestResult: 'recalled' | 'partial' | 'forgotten' | null
+  latestIndependentAnswer: IndependentReviewAnswer | null
 }
 
 export interface LearningGoal {

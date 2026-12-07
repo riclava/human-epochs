@@ -15,6 +15,7 @@ export interface StoredMaterialContext {
   discussionVersion: string | null;
   discussionId: string;
   sources: StoredSource[];
+  preparePractice?: true;
 }
 
 export const materialSourceId = (materialId: string) => "material:" + materialId;
@@ -101,7 +102,8 @@ export async function resolveMaterialContext(
   if (!sources.length || sources.length > materialSourceLimit
     || sources.reduce((size, source) => size + sourceLength(source), 0) > materialTextLimit) return null;
   if (selection.excerpt && !existing) await storeMaterial(db, userId, requestId, selection.excerpt);
-  return { discussionVersion, discussionId: parent?.discussionId ?? requestId, sources };
+  return { discussionVersion, discussionId: parent?.discussionId ?? requestId, sources,
+    ...(selection.preparePractice ? { preparePractice: true } : {}) };
 }
 
 async function findMaterial(db: PoolClient, userId: string, text: string) {

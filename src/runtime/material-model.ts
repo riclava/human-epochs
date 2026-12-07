@@ -15,7 +15,8 @@ const reviewNote = "输入中的 review 包含已发布的复习题及参考要�
 
 const practiceNote = "这次是用户主动开始的练习。作答后仍按 review 字段提出一道可用于下次复习的变式题，给出可核对的依据。";
 const hintedNote = "用户领取了提示。这次作答最多记为 partial。note 中注明使用了提示，并解释答出了哪些要点。";
-const goalNote = "输入中的 currentGoal 是这段对话所属的学习目标，progress 是用户写下的目前进展。只有这次 reviewOutcome 为 recalled，并且这道题考的内容在 progress 里还没有体现时，在 blocks 之外返回 goalProgress 字符串：用第一人称写现在会了什么，保留原进展里仍然成立的内容，不超过 80 个字。其他情况省略 goalProgress，也不要在正文里提到它。";
+const goalNote = "currentGoal 是这段对话所属的学习目标，progress 是用户写下的目前进展。当前问题与目标相关时，可以用它选择讲解重点。事实和引文以本轮可用的原文为准，复习判分只依据本次作答和参考要点。";
+const goalProgressNote = "只有这次 reviewOutcome 为 recalled，并且这道题考的内容在 progress 里还没有体现时，在 blocks 之外返回 goalProgress 字符串：用第一人称写现在会了什么，保留原进展里仍然成立的内容，不超过 80 个字。其他情况省略 goalProgress，也不要在正文里提到它。";
 
 export interface MaterialAnswer {
   text: string;
@@ -31,7 +32,7 @@ export async function runMaterialModel(
   const input = { ...prompt, history: limitModelHistory(prompt.history, settings.historyBytes) };
   const system = [materialPrompt, input.memory && memoryDataNote, input.offerReview && offerNote, input.review && reviewNote,
     input.review?.manual && practiceNote, input.review?.hintUsed && hintedNote,
-    input.review && input.currentGoal && goalNote]
+    input.currentGoal && goalNote, input.review && input.currentGoal && goalProgressNote]
     .filter(Boolean).join("\n");
   const reviser = (messages: ModelMessage[], text: string, used: number, tools: ModelTool[]) =>
     used < settings.maxModelCalls ? async (feedback: string) => {

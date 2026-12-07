@@ -81,7 +81,7 @@ export function useConversationSession(userId: string, conversationId: string, o
     }
   }, [refresh])
 
-  async function send(unsent: UnsentMessage) {
+  async function send(unsent: UnsentMessage, onReceived?: () => void) {
     const message: SendConversationCommand = { ...unsent, conversationId }
     if (stream.current || stopRequest.current || !view.canSend) return
     const { requestId } = message
@@ -92,6 +92,13 @@ export function useConversationSession(userId: string, conversationId: string, o
     let frame: number | undefined
     let turn: ConversationTurn | undefined
     let failure: string | undefined
+    let acknowledged = false
+    function acknowledge() {
+      if (acknowledged) return
+      acknowledged = true
+      clearDraft(requestId)
+      onReceived?.()
+    }
     try {
       const response = await request('/conversation', {
         method: 'POST',
@@ -103,7 +110,7 @@ export function useConversationSession(userId: string, conversationId: string, o
         const event: ConversationStreamEvent = JSON.parse(data)
         if (event.kind === 'received' && event.requestId === requestId) {
           dispatch({ type: 'received', requestId })
-          clearDraft(requestId)
+          acknowledge()
         } else if (event.kind === 'delta') {
           receivedText += event.text
           frame ??= requestAnimationFrame(() => {
@@ -114,7 +121,7 @@ export function useConversationSession(userId: string, conversationId: string, o
           dispatch({ type: 'progress', requestId, progress: event.progress })
         } else if (event.kind === 'turn' && event.turn.requestId === requestId) {
           turn = event.turn
-          clearDraft(requestId)
+          acknowledge()
           return
         } else throw new Error('Unexpected conversation event')
       }

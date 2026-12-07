@@ -1,10 +1,12 @@
 import type { Pool, PoolClient } from 'pg'
+import type { ConversationSource } from '../../contracts/conversation.js'
 import {
-  activeLearningGoalLimit, learningGoalCommandSchema, learningGoalLimit, type LearningGoal, type LearningGoalActivity, type LearningGoalCommand,
-  type LearningGoalList,
+  activeLearningGoalLimit, learningGoalCommandSchema, learningGoalLimit, type IndependentReviewAnswer, type LearningGoal,
+  type LearningGoalActivity, type LearningGoalCommand, type LearningGoalList,
 } from '../../contracts/learning-goal.js'
 import type { ObjectDefinition } from '../definition.js'
 import { readProposal } from '../proposals.js'
+import { reviewSourceAvailable, type SavedSource } from '../reviews/invitations.js'
 
 export type GoalRefusal = 'conflict' | 'missing' | 'limit' | 'invalid_proposal'
 
@@ -27,7 +29,36 @@ export async function readGoalTitles(db: Pool | PoolClient, userId: string) {
 type ConversationRow = { goalId: string; id: string; title: string; updatedAt: Date; reviewDue: boolean }
 type ReviewRow = { goalId: string; topics: number; due: number; latestResult: LearningGoalActivity['latestResult'] }
 
-// Conversations, reviews and answers under each goal, read in two queries for the whole list.
+type IndependentAnswerRow = Omit<IndependentReviewAnswer, 'answeredAt' | 'sourceLabel'> & {
+  goalId: string; answeredAt: Date; source: ConversationSource; discussionVersion: string | null; sources?: SavedSource[]
+}
+
+async function readIndependentAnswers(db: Pool | PoolClient, userId: string) {
+  const { rows } = await db.query<IndependentAnswerRow>(`
+    SELECT c.goal_id AS "goalId", answer.conversation_id AS "conversationId", a.request_id AS "requestId",
+      a.note, a.answered_at AS "answeredAt", r.proposal->>'topic' AS topic, r.proposal->'source' AS source,
+      origin.material_context->>'discussionVersion' AS "discussionVersion", origin.material_context->'sources' AS sources
+    FROM review_attempts a
+    JOIN review_invitations r ON r.user_id = a.user_id AND r.id = a.review_invitation_id
+    JOIN conversation_turns origin ON origin.user_id = r.user_id AND origin.request_id = r.origin_request_id
+    JOIN conversations c ON c.user_id = origin.user_id AND c.id = origin.conversation_id
+    JOIN conversation_turns evidence ON evidence.user_id = r.user_id AND evidence.request_id = r.id
+    JOIN conversation_turns answer ON answer.user_id = a.user_id AND answer.request_id = a.request_id AND answer.review_invitation_id = r.id
+    WHERE a.user_id = $1 AND c.goal_id IS NOT NULL AND a.outcome = 'recalled' AND r.hint_claimed_at IS NULL AND NOT r.cancelled
+      AND origin.status = 'complete' AND evidence.status = 'complete' AND answer.status = 'complete' AND answer.kind = 'user'
+      AND NOT origin.reply_blocks @> '[{"kind":"unavailable"}]' AND NOT answer.reply_blocks @> '[{"kind":"unavailable"}]'
+      AND NOT coalesce(evidence.reply_blocks @> '[{"kind":"unavailable"}]', false)
+    ORDER BY a.answered_at DESC, answer.position DESC
+  `, [userId])
+  const latest = new Map<string, IndependentReviewAnswer>()
+  for (const { goalId, answeredAt, conversationId, note, requestId, source, topic, discussionVersion, sources } of rows) {
+    if (latest.has(goalId) || !reviewSourceAvailable(discussionVersion, sources, source)) continue
+    latest.set(goalId, { answeredAt: answeredAt.toISOString(), conversationId, note, requestId, sourceLabel: source.label, topic })
+  }
+  return latest
+}
+
+// Conversations, review counts and answers under each goal, read for the whole list.
 async function readGoalActivity(db: Pool | PoolClient, userId: string) {
   const { rows: conversations } = await db.query<ConversationRow>(`
     SELECT c.goal_id AS "goalId", c.id, c.title, c.updated_at AS "updatedAt", EXISTS (
@@ -51,6 +82,7 @@ async function readGoalActivity(db: Pool | PoolClient, userId: string) {
     JOIN conversations c ON c.user_id = o.user_id AND c.id = o.conversation_id AND c.goal_id IS NOT NULL
     WHERE r.user_id = $1 GROUP BY c.goal_id
   `, [userId])
+  const latestIndependentAnswers = await readIndependentAnswers(db, userId)
   return (goalId: string): LearningGoalActivity => {
     const owned = conversations.filter(row => row.goalId === goalId)
     const review = reviews.find(row => row.goalId === goalId)
@@ -58,6 +90,7 @@ async function readGoalActivity(db: Pool | PoolClient, userId: string) {
       conversationCount: owned.length,
       conversations: owned.slice(0, 3).map(row => ({ id: row.id, title: row.title, updatedAt: row.updatedAt.toISOString(), reviewDue: row.reviewDue })),
       reviewTopics: review?.topics ?? 0, dueReviews: review?.due ?? 0, latestResult: review?.latestResult ?? null,
+      latestIndependentAnswer: latestIndependentAnswers.get(goalId) ?? null,
     }
   }
 }

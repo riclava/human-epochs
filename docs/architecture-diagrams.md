@@ -53,7 +53,8 @@ flowchart TB
     Chat["对话<br/>新建、跨端续读、搜索<br/>项目和目录"]
     Today["今天<br/>到期复习、进行中目标<br/>待确认提议"]
     Library["资料库<br/>对话、材料、学习目标<br/>个人记忆、复习"]
-    Explain["提问与材料讲解<br/>课程、文件、网页<br/>粘贴或从系统分享<br/>多轮追问、核对引文"]
+    Ask["普通提问与追问"]
+    Explain["材料讲解与引文核对<br/>课程、文件、网页<br/>粘贴或从系统分享"]
     Practice["对话内练习<br/>作答、领取提示、查看反馈"]
     Schedule["按主题排程<br/>稍后、改期和撤销<br/>停止主题"]
     Review["复习与反馈<br/>从对话、今天或资料库开始<br/>作答、反馈、复习历史"]
@@ -61,13 +62,17 @@ flowchart TB
     Workspace --> Chat
     Workspace --> Today
     Workspace --> Library
+    Chat --> Ask
     Chat --> Explain
-    Library -. "材料复用、目标与授权记忆" .-> Explain
+    Library -. "进行中的目标与授权记忆" .-> Ask
+    Library -. "复用材料与关联目标" .-> Explain
+    Ask -->|"练一题，选择原文"| Explain
     Explain -->|"从带引文的回复出题"| Practice
     Explain -->|"可安排后续题"| Schedule
     Practice -->|"确认下次复习"| Schedule
     Schedule -->|"到期邀请"| Review
     Review -->|"作答结果影响下次间隔"| Schedule
+    Review -. "查看目标下的独立作答依据" .-> Library
 ```
 
-项目和目录用于整理对话。对话可以另行关联学习目标，进行中的目标与获授权的个人记忆可参与讲解。练习后的候选题经用户确认后加入复习计划，已安排的复习可以从对话、「今天」或资料库开始。 [项目和目录](agent-design.md#项目和目录) · [主动复习](architecture.md#主动复习)
+项目和目录用于整理对话。对话可以另行关联学习目标，归属的进行中目标为材料讲解提供背景。用户可从普通回复选用原文，经核对后练习。练习后的候选题经用户确认后加入复习计划，已安排的复习可以从对话、「今天」或资料库开始。 [项目和目录](agent-design.md#项目和目录) · [主动复习](architecture.md#主动复习)

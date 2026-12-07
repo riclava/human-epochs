@@ -6,12 +6,13 @@ import { formatCount } from './ui'
 import { Button, Details, Fieldset, Form, Input, Label, Legend, Summary, TextArea } from './ui/controls'
 import { Box, Paragraph } from './ui/elements'
 
-export function TextAttachmentForm({ fieldId, initialText = '', initialLabel = '', room, onAttach }: {
+export function TextAttachmentForm({ fieldId, initialText = '', initialLabel = '', room, onAttach, actionLabel = '添加到对话' }: {
   fieldId?: string
   initialText?: string
   initialLabel?: string
   room: number
   onAttach: (attachment: Attachment) => void
+  actionLabel?: string
 }) {
   const id = useId()
   const textId = fieldId ?? id + '-text'
@@ -54,7 +55,7 @@ export function TextAttachmentForm({ fieldId, initialText = '', initialLabel = '
     <Label htmlFor={id + '-name'} className="sr-only">材料名称</Label>
     <Input id={id + '-name'} value={label} maxLength={materialLabelLimit} onChange={event => setLabel(event.target.value)} />
   </Details>
-  const action = <Button type="submit" className="primary" disabled={tooLong}>添加到对话</Button>
+  const action = <Button type="submit" className="primary" disabled={tooLong}>{actionLabel}</Button>
 
   return <Form className={fieldId ? 'material-attachment-form' : 'ui-dialog-form'} onSubmit={submit} noValidate>
     {fieldId ? <>

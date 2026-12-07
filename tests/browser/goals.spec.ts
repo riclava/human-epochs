@@ -1,8 +1,10 @@
 import { expect, test as base, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { Pool } from 'pg'
 import { agentSettingsViewSchema } from '../../src/contracts/agent-settings'
+import type { MaterialPrompt } from '../../src/runtime/model'
 import { createPool } from '../../src/storage/database'
 import { createTestUser, removeTestUser } from '../fixtures/users'
 import { modelChunk, testModelBaseUrl } from '../fixtures/conversation-stream'
@@ -116,10 +118,26 @@ test('Agent 提议的学习目标可以一键设为目标，并在学习目标�
   }
 })
 
-test('对话可以归入学习目标，Agent 提议的进展可以保存，目标页列出归入的对话', async ({ page, baseURL, playwright, user }) => {
+test('目标页列出对话与独立作答依据，Agent 提议的进展可以保存', async ({ page, baseURL, playwright, user }) => {
+  const material = { label: '锋面笔记', text: '冷锋过境时气温下降、气压上升。' }
   const provider = createServer(async (request, response) => {
     let body = ''
     for await (const chunk of request) body += chunk
+    const input = JSON.parse(body)
+    if (input.response_format?.type === 'json_object') {
+      const prompt: MaterialPrompt = JSON.parse(input.messages.at(-1).content)
+      const sourceId = prompt.sources[0]!.id
+      const blocks = [{ kind: 'text', text: '对照原文，冷锋过境时会降温。', citations: [{ sourceId, quote: material.text }] }]
+      const content = JSON.stringify(prompt.review ? {
+        blocks, reviewAnswered: true, reviewOutcome: { result: 'recalled', note: '你答出了气温和气压的变化。' },
+      } : {
+        blocks, review: { topic: '冷锋过境', question: '气温和气压怎么变？', answer: '气温下降、气压上升。', afterDays: 2,
+          sourceId, quote: material.text },
+      })
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
+      return
+    }
     // Inside a goal the model sees currentGoal and proposes progress; elsewhere it just answers.
     const reply = body.includes('\\"currentGoal\\":')
       ? '对，冷锋过境后气温下降。\n\n```goal_progress\n{"progress":"我能说出冷锋过境时气温和气压的变化"}\n```'
@@ -180,6 +198,31 @@ test('对话可以归入学习目标，Agent 提议的进展可以保存，目�
     await expect(goal).toContainText('1 个对话')
     await goal.getByRole('link', { name: '冷锋过境时气温怎么变？' }).click()
     await expect(currentGoal).toBeVisible()
+
+    const originId = page.url().split('/').at(-1)!
+    const reviewInvitationId = randomUUID()
+    expect((await page.request.post('/api/conversation', { data: { conversationId: originId, requestId: reviewInvitationId,
+      messageText: '结合笔记解释冷锋过境。', materialSelection: { excerpt: material } } })).ok()).toBe(true)
+    const conversationId = randomUUID()
+    expect((await page.request.post('/api/reviews/commands', { data: {
+      operation: 'start_review', conversationId, reviewInvitationId, commandId: randomUUID(),
+    } })).ok()).toBe(true)
+    const requestId = randomUUID()
+    const answer = '气温降低，气压升高。'
+    expect((await page.request.post('/api/conversation', { data: { conversationId, requestId, messageText: answer, reviewInvitationId } })).ok()).toBe(true)
+
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/#/library/goals')
+    await expect(goal).toContainText('最近独立答出 · 冷锋过境 · 锋面笔记')
+    await expect(goal).toContainText('你答出了气温和气压的变化。')
+    const assessment = goal.getByRole('link', { name: '查看作答：冷锋过境' })
+    const href = `#/c/${conversationId}/t/${requestId}`
+    await expect(assessment).toHaveAttribute('href', href)
+    await assessment.press('Enter')
+    await expect(page).toHaveURL(`${baseURL}/${href}`)
+    const turn = log(page).locator(`#turn-${requestId}`)
+    await expect(turn).toContainText(answer)
+    await expect(turn).toBeFocused()
   } finally {
     provider.close()
     provider.closeAllConnections()

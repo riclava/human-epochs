@@ -71,7 +71,7 @@ test('conversations belong to goals, which collect their reviews, and the Agent 
   await pool.query(`UPDATE review_invitations SET due_at = now() - interval '1 hour' WHERE user_id = $1`, [user.id])
   let [goal] = await goals()
   assert.deepEqual({ ...goal!.activity, conversations: goal!.activity.conversations.map(item => [item.id, item.reviewDue]) }, {
-    conversationCount: 2, reviewTopics: 1, dueReviews: 1, latestResult: null,
+    conversationCount: 2, reviewTopics: 1, dueReviews: 1, latestResult: null, latestIndependentAnswer: null,
     conversations: [[chat, false], [discussion, true]],
   })
   const { rows: [invitation] } = await pool.query('SELECT id FROM review_invitations WHERE user_id = $1', [user.id])
@@ -80,6 +80,7 @@ test('conversations belong to goals, which collect their reviews, and the Agent 
     VALUES ($1, $2, $3, 'recalled', '答对了', now())`, [user.id, answer.requestId, invitation.id])
   ;[goal] = await goals()
   assert.equal(goal!.activity.latestResult, 'recalled')
+  assert.equal(goal!.activity.latestIndependentAnswer, null, 'a record outside an actual review answer does not become evidence')
   const record = (await server.inject({ url: '/api/reviews', headers: { cookie } })).json<LearningRecord>()
   assert.deepEqual(record.topics.map(topic => [topic.topic, topic.goalId]), [['冷锋过境', goalId]])
 
@@ -93,6 +94,54 @@ test('conversations belong to goals, which collect their reviews, and the Agent 
   assert.equal((await snapshot(chat)).goalId, null)
   assert.equal((await snapshot(chat)).turns.length, 3, 'the conversation stays')
   assert.equal((await command(chat, { operation: 'set_goal', goalId: null })).statusCode, 200)
+})
+
+test('material explanation uses only its linked active goal and still relies on the selected source', async t => {
+  const user = await createTestUser(pool)
+  t.after(() => removeTestUser(pool, user.id))
+  const inputs: { prompt: MaterialPrompt; system: string }[] = []
+  const server = createApp(pool, async ({ messages, system }) => {
+    const prompt: MaterialPrompt = JSON.parse(String(messages.at(-1)!.content))
+    inputs.push({ prompt, system })
+    const sourceId = prompt.sources[0]!.id
+    return { kind: 'text', text: JSON.stringify({
+      blocks: [{ kind: 'text', text: '冷锋过境后会降温。', citations: [{ sourceId, quote }] }],
+      review: { topic: '冷锋过境', question: '冷锋过境时气温怎么变？', answer: '下降。', afterDays: 2, sourceId, quote },
+      goalProgress: '我会判断降温了',
+    }) }
+  })
+  t.after(() => server.close())
+  const cookie = await login(server, user.email)
+  const post = (url: string, payload: object) => server.inject({ method: 'POST', url, headers: { cookie }, payload })
+  const goalId = randomUUID()
+  const goal = { title: '看懂天气图', motivation: '登山', progress: '认识了等压线' }
+  assert.equal((await post('/api/learning-goals/commands', { operation: 'create', commandId: goalId, ...goal, status: 'active' })).statusCode, 200)
+  assert.equal((await post('/api/learning-goals/commands', { operation: 'create', commandId: randomUUID(),
+    title: '学会弹吉他', motivation: '', progress: '', status: 'active' })).statusCode, 200)
+  assert.equal((await post('/api/personal-memories/commands', { operation: 'remember', commandId: randomUUID(), kind: 'statement',
+    body: '我喜欢用跑步路线理解冷锋。', topic: '冷锋', authorizedForTutoring: true, expiresAt: null })).statusCode, 200)
+
+  const explain = async () => {
+    const response = await post('/api/conversation', { conversationId: randomUUID(), requestId: randomUUID(), goalId,
+      messageText: '冷锋过境时气温怎么变？', materialSelection: { excerpt: notes } })
+    return readConversationTurn(response.payload, String(response.headers['content-type']))
+  }
+  const turn = await explain()
+  const { prompt, system } = inputs[0]!
+  assert.deepEqual(prompt.currentGoal, goal)
+  assert.equal(prompt.memory, undefined)
+  assert.equal(prompt.offerReview, true)
+  assert.deepEqual(prompt.sources.map(source => source.text), [notes.text])
+  assert.ok(!JSON.stringify(prompt).includes('学会弹吉他'))
+  assert.match(system, /事实和引文以本轮可用的原文为准/u)
+  const reply = turn.replyBlocks?.[0]
+  assert.equal(reply?.kind === 'text' && reply.citations?.[0]?.quote, quote)
+  assert.ok(!turn.replyBlocks?.some(block => block.kind === 'goal_progress_proposal'))
+
+  assert.equal((await post('/api/learning-goals/commands', { operation: 'update', commandId: randomUUID(), id: goalId,
+    expectedRevision: 1, ...goal, status: 'paused' })).statusCode, 200)
+  await explain()
+  assert.equal(inputs[1]!.prompt.currentGoal, undefined)
 })
 
 test('accepting a proposal puts its conversation under the new goal unless it already has one', { timeout: 15_000 }, async t => {

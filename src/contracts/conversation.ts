@@ -36,7 +36,9 @@ export const conversationMaterialSelectionSchema = z.strictObject({
   excerpt: z.strictObject({ label: clean(materialLabelLimit), text: clean(materialTextLimit) }).optional(),
   // Materials already in the user's library, chosen instead of uploading the text again.
   materialIds: z.array(requestId).max(materialSourceLimit).optional(),
-})
+  // A standalone source check requested from an ordinary reply before starting a practice question.
+  preparePractice: z.literal(true).optional(),
+}).refine(selection => !selection.preparePractice || (!selection.parentRequestId && (!!selection.excerpt || !!selection.materialIds?.length)))
 export type ConversationMaterialSelection = z.infer<typeof conversationMaterialSelectionSchema>
 
 const timeZoneSchema = z.string().max(100).refine(value => {
@@ -79,6 +81,7 @@ export interface ConversationMaterialContext {
   discussionVersion: string | null
   discussionId: string
   sources: MaterialSourceView[]
+  preparePractice?: true
 }
 
 const citationSchema = z.strictObject({ sourceId: z.string().min(1), label: z.string(), quote: z.string().min(1) })

@@ -30,6 +30,7 @@ export function activeDiscussion(turns: readonly ConversationTurn[]): ActiveDisc
   for (let index = turns.length - 1; index >= 0; index--) {
     const turn = turns[index]!
     if (turn.status !== 'complete') continue
+    if (turn.kind === 'user' && turn.materialContext?.preparePractice) continue
     if (turn.kind !== 'user' || !turn.materialContext) return null
     // Deleted materials cannot be read again; a discussion left with none cannot be continued.
     const sources = turn.materialContext.sources.filter(source => !source.deleted)
